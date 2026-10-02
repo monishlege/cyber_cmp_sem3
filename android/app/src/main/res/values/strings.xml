@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CyberGuard AI</string>
+    <string name="title_activity_main">CyberGuard AI</string>
+    <string name="package_name">com.cyberguardai.app</string>
+    <string name="custom_url_scheme">com.cyberguardai.app</string>
+</resources>
