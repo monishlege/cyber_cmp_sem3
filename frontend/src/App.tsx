@@ -14,6 +14,7 @@ import { analyzeUrl } from './lib/url-analyzer'
 import { languages, type LanguageCode } from './i18n/languages'
 import { getDictionary } from './i18n/dictionaries'
 import { getSiteText, type SiteTextKey } from './i18n/site-text'
+import { Localize, localizeText } from './i18n/localize'
 
 type ViewId = 'overview' | 'learn' | 'message' | 'call' | 'apps' | 'matrix' | 'challenge' | 'url' | 'password'
 
@@ -114,17 +115,20 @@ const claims = [
   { id: 'voice', label: 'An unusual voice, odd pauses, or a request to verify by code', detail: 'Unexpected voice or video is not identity proof; call back using a known number.' },
 ]
 
-function RiskBadge({ level }: { level: RiskLevel }) {
-  return <span className={`risk-badge risk-${level.toLowerCase()}`}><span className="risk-dot" />{level} risk</span>
+function RiskBadge({ level, language }: { level: RiskLevel; language: LanguageCode }) {
+  return <Localize language={language}><span className={`risk-badge risk-${level.toLowerCase()}`}><span className="risk-dot" />{localizeText(language, `${level} risk`)}</span></Localize>
 }
 
-function SectionHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
-  return <div className="section-heading"><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>
+function SectionHeading({ language, eyebrow, title, description }: { language: LanguageCode; eyebrow: string; title: string; description: string }) {
+  return <Localize language={language}><div className="section-heading"><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div></Localize>
 }
 
 function App() {
   const [activeView, setActiveView] = useState<ViewId>(() => viewFromPath(window.location.pathname))
-  const [language, setLanguage] = useState<LanguageCode>('en')
+  const [language, setLanguage] = useState<LanguageCode>(() => {
+    const saved = window.localStorage.getItem('bhashashield.language')
+    return languages.some((item) => item.code === saved) ? saved as LanguageCode : 'en'
+  })
   const [showInfo, setShowInfo] = useState(false)
   const [trainingSessions, setTrainingSessions] = useState<TrainingSession[]>(() => readLocalProfile().sessions)
   const [storageAvailable, setStorageAvailable] = useState(true)
@@ -152,6 +156,7 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = languages.find((item) => item.code === language)?.tag ?? 'en-IN'
     document.documentElement.dir = languages.find((item) => item.code === language)?.dir ?? 'ltr'
+    window.localStorage.setItem('bhashashield.language', language)
   }, [language])
 
   const navigate = (view: ViewId) => {
@@ -232,6 +237,7 @@ function App() {
   const selectedNav = navigation.find((item) => item.id === activeView)
 
   return (
+    <Localize language={language}>
     <div className="app-shell">
       <aside className="sidebar">
         <button className="brand-lockup" onClick={() => navigate('overview')} aria-label="CyberGuard AI overview">
@@ -285,6 +291,7 @@ function App() {
       </div>
       {showInfo && <div className="modal-backdrop" role="presentation" onClick={() => setShowInfo(false)}><section className="info-modal" role="dialog" aria-modal="true" aria-labelledby="info-title" onClick={(event) => event.stopPropagation()}><button className="icon-button modal-close" onClick={() => setShowInfo(false)} aria-label="Close"><X size={17} /></button><div className="eyebrow">PROJECT &amp; TEAM</div><h2 id="info-title">BhashaShield</h2><p>CyberGuard AI helps people recognize common online fraud patterns and find safer next steps. It uses built-in heuristics, does not require API keys, and does not store pasted messages or passwords.</p><p><strong>Team:</strong> CyberGuard AI project team</p><p className="modal-note">Risk scores are educational signals, not proof that a link, message, app, or caller is safe or malicious.</p></section></div>}
     </div>
+    </Localize>
   )
 }
 
@@ -293,16 +300,16 @@ function Overview({ language, onNavigate, sessions, storageAvailable, exportProg
   const correct = sessions.reduce((total, session) => total + session.correct, 0)
   const accuracy = answered ? Math.round((correct / answered) * 100) : 0
   const lastSession = sessions[0] ? new Date(sessions[0].completedAt).toLocaleDateString() : 'Not yet'
-  return <>
+  return <Localize language={language}><>
     <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> YOUR SECURITY DESK</div><h1>{getSiteText(language, 'homeTitle')}</h1><p className="welcome-copy">{getSiteText(language, 'homeDescription')}</p></div><div className="date-chip"><Activity size={14} /> PERSONAL WORKSPACE <span className="date-dot" /> ALL SYSTEMS NOMINAL</div></div>
     <div className="overview-banner"><img className="hero-illustration" src="/bhashashield-security-hero.svg" alt="" aria-hidden="true" /><div className="banner-content"><span className="banner-kicker"><span className="live-dot" /> AWARENESS OVERVIEW</span><h2>Make the next click<br /><em>a conscious one.</em></h2><p>Built-in tools and practical guidance for safer everyday decisions.</p><button className="button button-primary" onClick={() => onNavigate('challenge')}>Start a scenario <ArrowRight size={15} /></button></div><div className="banner-index">01 <span>/</span> 04</div></div>
     <section className="progress-panel"><div className="progress-panel-heading"><div><div className="eyebrow">YOUR PRACTICE</div><h2>Training history</h2></div><span className={`storage-status ${storageAvailable ? '' : 'storage-warning'}`}><span />{storageAvailable ? 'SAVED ON THIS DEVICE' : 'LOCAL STORAGE UNAVAILABLE'}</span></div><div className="progress-body"><div className="progress-stats"><div><span>SCENARIOS COMPLETED</span><strong>{sessions.length}</strong></div><div><span>SAFER CHOICES</span><strong>{answered ? `${accuracy}%` : '—'}</strong></div><div><span>LAST PRACTICE</span><strong>{lastSession}</strong></div></div><div className="progress-history">{sessions.length ? <>{sessions.slice(0, 4).map((session) => <div className="history-row" key={session.completedAt}><span>{new Date(session.completedAt).toLocaleString()}</span><strong>{session.correct} / {session.total} safer choices</strong></div>)}</> : <p className="history-empty">Complete a scenario challenge to start a private training history on this device.</p>}</div></div><div className="progress-actions"><button className="text-action" onClick={exportProgress}><Download size={14} /> Export progress</button><button className="text-action clear-action" onClick={clearProgress} disabled={!sessions.length}><Trash2 size={14} /> Clear history</button><span>Only quiz summaries are saved. Pasted messages are never stored.</span></div></section>
     <div className="section-row"><div><div className="eyebrow">YOUR TOOLKIT</div><h2 className="subheading">Choose where to begin</h2></div><button className="text-action" onClick={() => onNavigate('learn')}>View all topics <ArrowRight size={14} /></button></div>
     <div className="module-grid">
-      <ModuleCard index="01" icon={<Mail size={18} />} tone="cyan" title="Message inspector" description="Spot pressure tactics, suspicious links, and sender mismatches." meta="EMAIL · SMS" onClick={() => onNavigate('message')} />
-      <ModuleCard index="02" icon={<Activity size={18} />} tone="rose" title="Call scam triage" description="Untangle coercive calls and find a safer next step." meta="IMPERSONATION" onClick={() => onNavigate('call')} />
-      <ModuleCard index="03" icon={<Smartphone size={18} />} tone="amber" title="App permission audit" description="See when an app asks for more access than its job needs." meta="MOBILE SAFETY" onClick={() => onNavigate('apps')} />
-      <ModuleCard index="04" icon={<ShieldAlert size={18} />} tone="cyan" title="Emergency matrix" description="Use a fast incident response checklist for calls, bank alerts, and device risk." meta="RECOVERY PLAN" onClick={() => onNavigate('matrix')} />
+      <ModuleCard language={language} index="01" icon={<Mail size={18} />} tone="cyan" title="Message inspector" description="Spot pressure tactics, suspicious links, and sender mismatches." meta="EMAIL · SMS" onClick={() => onNavigate('message')} />
+      <ModuleCard language={language} index="02" icon={<Activity size={18} />} tone="rose" title="Call scam triage" description="Untangle coercive calls and find a safer next step." meta="IMPERSONATION" onClick={() => onNavigate('call')} />
+      <ModuleCard language={language} index="03" icon={<Smartphone size={18} />} tone="amber" title="App permission audit" description="See when an app asks for more access than its job needs." meta="MOBILE SAFETY" onClick={() => onNavigate('apps')} />
+      <ModuleCard language={language} index="04" icon={<ShieldAlert size={18} />} tone="cyan" title="Emergency matrix" description="Use a fast incident response checklist for calls, bank alerts, and device risk." meta="RECOVERY PLAN" onClick={() => onNavigate('matrix')} />
     </div>
     <div className="overview-lower">
       <div className="recent-panel"><div className="panel-heading"><div><div className="eyebrow">LEARN THE PATTERNS</div><h2>Three threats. Clearer signals.</h2></div><button className="icon-link" onClick={() => onNavigate('learn')} aria-label="Open learning hub"><ArrowUpRight size={17} /></button></div><div className="threat-list">
@@ -312,11 +319,11 @@ function Overview({ language, onNavigate, sessions, storageAvailable, exportProg
       </div></div>
       <aside className="quick-tip"><div className="tip-top"><span className="tip-symbol"><ShieldCheck size={17} /></span><span className="eyebrow">THE 10-SECOND RESET</span></div><h3>Stop.<br />Verify.<br /><span>Then act.</span></h3><p>Unexpected urgency is your cue to pause. Reach the organization through a number or address you already trust.</p><div className="tip-bottom"><span>GOOD HABIT</span><ArrowDownRight size={15} /></div></aside>
     </div>
-  </>
+  </></Localize>
 }
 
-function ModuleCard({ index, icon, tone, title, description, meta, onClick }: { index: string; icon: React.ReactNode; tone: string; title: string; description: string; meta: string; onClick: () => void }) {
-  return <button className={`module-card module-${tone}`} onClick={onClick}><div className="module-card-top"><span className="module-icon">{icon}</span><span className="module-index">{index} <ArrowUpRight size={14} /></span></div><div className="module-meta">{meta}</div><h3>{title}</h3><p>{description}</p><span className="module-open">Open tool <ArrowRight size={14} /></span></button>
+function ModuleCard({ language, index, icon, tone, title, description, meta, onClick }: { language: LanguageCode; index: string; icon: React.ReactNode; tone: string; title: string; description: string; meta: string; onClick: () => void }) {
+  return <Localize language={language}><button className={`module-card module-${tone}`} onClick={onClick}><div className="module-card-top"><span className="module-icon">{icon}</span><span className="module-index">{index} <ArrowUpRight size={14} /></span></div><div className="module-meta">{meta}</div><h3>{title}</h3><p>{description}</p><span className="module-open">Open tool <ArrowRight size={14} /></span></button></Localize>
 }
 
 function UrlScanner({ language, dictionary }: { language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
@@ -353,8 +360,8 @@ function UrlScanner({ language, dictionary }: { language: LanguageCode; dictiona
     if (spoken && !speakInLanguage(spoken, language)) window.alert(dictionary.voiceUnavailable)
   }
 
-  return <>
-    <SectionHeading eyebrow="URL SCANNER / BUILT-IN ANALYSIS" title={getSiteText(language, 'urlTitle')} description={getSiteText(language, 'urlDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="URL SCANNER / BUILT-IN ANALYSIS" title={getSiteText(language, 'urlTitle')} description={getSiteText(language, 'urlDescription')} />
     <div className="tool-panel url-scanner-panel">
       <div className="tool-panel-heading"><div className="tool-icon cyan-icon"><Link2 size={18} /></div><div><h2>Link analysis</h2><p>No page is opened and no API key is needed.</p></div><span className="local-tag"><span /> ON-DEVICE CLASSIFIER</span></div>
       <label className="field-label" htmlFor="url-input">WEB ADDRESS <span>HTTPS:// IS OPTIONAL</span></label>
@@ -362,14 +369,14 @@ function UrlScanner({ language, dictionary }: { language: LanguageCode; dictiona
       <p className="privacy-hint">Only the hostname is sent to Google Public DNS for its A-record lookup. The full URL stays in your browser. The DNS provider may process that hostname.</p>
     </div>
     {result && <div className="url-result tool-panel" aria-live="polite">
-      <div className="result-topline"><span className="eyebrow">LOCAL HEURISTIC ESTIMATE</span><RiskBadge level={result.level} /></div>
+      <div className="result-topline"><span className="eyebrow">LOCAL HEURISTIC ESTIMATE</span><RiskBadge language={language} level={result.level} /></div>
       <div className="score-block"><div className="score-number">{result.probability}<span>%</span></div><div className="score-copy"><strong>{result.level} risk indicators</strong><span>Pattern score, not a verdict or live reputation check</span></div><button className="text-action" onClick={listen}><Volume2 size={14} />{dictionary.listen}</button></div>
       <div className="score-bar"><span className={`score-fill risk-fill-${result.level.toLowerCase()}`} style={{ width: `${Math.max(result.probability, 2)}%` }} /></div>
       <div className="dns-result"><Globe2 size={15} /><strong>Public DNS A-record check:</strong><span>{dnsState === 'checking' ? 'Checking…' : dnsState === 'resolved' ? 'Hostname resolved' : dnsState === 'missing' ? 'No A record returned' : dnsState === 'error' ? 'Lookup unavailable; try again later' : 'Not checked'}</span></div>
       <div className="finding-list">{result.signals.filter((signal) => signal.weight > 0).length ? result.signals.filter((signal) => signal.weight > 0).map((signal) => <div className="finding-item" key={signal.id}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{signal.title}</strong><p>{signal.detail}</p></div></div>) : <div className="no-findings"><CheckCircle2 size={16} /><span>No configured URL patterns matched. This does not establish that the site is safe.</span></div>}</div>
     </div>}
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>A low score is not a safety guarantee.</strong> This tool does not fetch the page, inspect downloads, check a threat-intelligence database, or follow redirects. When unsure, visit the organization using its official app or a saved bookmark.</p></div>
-  </>
+  </></Localize>
 }
 
 function estimatePassword(password: string) {
@@ -427,19 +434,19 @@ function PasswordAudit({ language, dictionary }: { language: LanguageCode; dicti
     }
   }
 
-  return <>
-    <SectionHeading eyebrow="PASSWORD AUDIT / ZERO STORAGE" title={getSiteText(language, 'passwordTitle')} description={getSiteText(language, 'passwordDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="PASSWORD AUDIT / ZERO STORAGE" title={getSiteText(language, 'passwordTitle')} description={getSiteText(language, 'passwordDescription')} />
     <section className="tool-panel password-panel">
       <div className="tool-panel-heading"><div className="tool-icon cyan-icon"><KeyRound size={18} /></div><div><h2>{dictionary.password}</h2><p>{dictionary.passwordPrivacy}</p></div><span className="local-tag"><span /> 0 BYTES PLAINTEXT SENT</span></div>
       <label className="field-label" htmlFor="password-input">PASSWORD <span>INPUT IS NEVER SAVED</span></label>
       <div className="url-input-row"><input id="password-input" type="password" autoComplete="new-password" value={password} onChange={(event) => { setPassword(event.target.value); setBreachState('idle'); setBreachCount(null) }} placeholder="Type a password to audit locally" /><button className="button button-primary" disabled={!password || breachState === 'checking'} onClick={() => void checkBreach()}>{breachState === 'checking' ? 'Checking…' : 'Check breach range'}</button><button className="button button-secondary" disabled={!password} onClick={() => { setPassword(''); setBreachState('idle'); setBreachCount(null) }}>Clear</button></div>
       <div className="password-stats"><div><span>ESTIMATED ENTROPY</span><strong>{password ? `${estimate.entropy} bits` : '—'}</strong></div><div><span>THEORETICAL GUESS TIME</span><strong>{crackTime}</strong></div><div><span>BREACH RANGE LOOKUP</span><strong>{breachState === 'checking' ? 'Checking…' : breachState === 'done' ? breachCount ? `${breachCount.toLocaleString()} matches` : 'No match found' : breachState === 'error' ? 'Unavailable' : 'Not checked'}</strong></div></div>
-      <p className="privacy-hint">Observed Shannon entropy: {password ? `${estimate.shannon.toFixed(2)} bits per character` : '—'}. Crack time assumes 10 billion guesses per second and is only a rough offline-attack illustration. A breach-range result is not proof that a password is safe. Have I Been Pwned receives a 5-character hash prefix and returns matching suffixes.</p>
+      <p className="privacy-hint">{localizeText(language, 'Observed Shannon entropy:')} {password ? `${estimate.shannon.toFixed(2)} ${localizeText(language, 'bits per character')}` : '—'}. {localizeText(language, 'Crack time assumes 10 billion guesses per second and is only a rough offline-attack illustration. A breach-range result is not proof that a password is safe. Have I Been Pwned receives a 5-character hash prefix and returns matching suffixes.')}</p>
       {estimate.signals.length > 0 && <div className="finding-list">{estimate.signals.map((signal) => <div className="finding-item" key={signal}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{signal}</strong><p>Consider a long, unique passphrase stored in a reputable password manager.</p></div></div>)}</div>}
       {breachState === 'done' && breachCount !== null && <div className={`breach-result ${breachCount ? 'breach-found' : ''}`} role="status">{breachCount ? `This password appeared ${breachCount.toLocaleString()} times in known breach data. Change it anywhere you reused it.` : 'No matching hash suffix appeared in this response. This does not prove the password has never been exposed.'}</div>}
       {breachState === 'error' && <div className="breach-result breach-found" role="status">The breach lookup could not be completed. Your password was not sent; check your connection and try again.</div>}
     </section>
-  </>
+  </></Localize>
 }
 
 function Learn({ language, openLesson, setOpenLesson, onNavigate }: { language: LanguageCode; openLesson: string | null; setOpenLesson: (id: string | null) => void; onNavigate: (view: ViewId) => void }) {
@@ -448,20 +455,20 @@ function Learn({ language, openLesson, setOpenLesson, onNavigate }: { language: 
     { id: 'calls', number: '02', icon: <Activity size={19} />, tone: 'rose', title: 'Digital arrest & telecom scams', summary: 'Scammers borrow authority, isolate you, and manufacture a crisis to keep you from checking the story.', tags: ['AUTHORITY IMPERSONATION', 'VIDEO CALL PRESSURE', 'PAYMENT COERCION'], points: ['A video call, uniform, caller ID, or official-sounding language does not authenticate the person on the other end.', 'Real investigations are not resolved through gift cards, crypto, UPI transfers, or “safe account” payments. Do not disclose codes or identity documents.', 'End the call. Contact the named agency using a number from its official website or another trusted document. Ask someone you trust to stay with you.'] },
     { id: 'apps', number: '03', icon: <Smartphone size={19} />, tone: 'amber', title: 'Malicious apps & sideloading', summary: 'A simple utility should not need powerful access to messages, notifications, or your whole screen.', tags: ['ACCESSIBILITY ABUSE', 'SMS INTERCEPTION', 'SIDELOADING'], points: ['Accessibility access can read screen content and automate taps across apps. Grant it only to an app whose core purpose clearly requires it.', 'SMS and notification access can expose one-time codes and private conversations. A flashlight or wallpaper app has no credible need for them.', 'Sideloading skips some store protections. Prefer reputable app stores, review the developer, and remove apps you do not recognize.'] },
   ]
-  return <>
-    <SectionHeading eyebrow="AWARENESS HUB / FIELD GUIDE" title={getSiteText(language, 'learnTitle')} description={getSiteText(language, 'learnDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="AWARENESS HUB / FIELD GUIDE" title={getSiteText(language, 'learnTitle')} description={getSiteText(language, 'learnDescription')} />
     <div className="learn-intro"><div className="learn-intro-icon"><BookOpen size={19} /></div><div><strong>Three common entry points</strong><p>Each guide breaks down the tactic, the signal to notice, and what you can do next.</p></div><span className="learn-read-time">3 GUIDES <span>·</span> 5 MIN READ</span></div>
     <div className="lesson-list">{lessons.map((lesson) => <article className={`lesson-card lesson-${lesson.tone}`} key={lesson.id}>
       <div className="lesson-main"><div className="lesson-icon">{lesson.icon}</div><div className="lesson-content"><div className="lesson-number">FIELD NOTE {lesson.number}</div><h2>{lesson.title}</h2><p>{lesson.summary}</p><div className="lesson-tags">{lesson.tags.map((tag) => <span key={tag}>{tag}</span>)}</div></div><button className="icon-button lesson-toggle" onClick={() => setOpenLesson(openLesson === lesson.id ? null : lesson.id)} aria-label={openLesson === lesson.id ? 'Collapse guide' : 'Expand guide'}>{openLesson === lesson.id ? <X size={17} /> : <ChevronDown size={17} />}</button></div>
       {openLesson === lesson.id && <div className="lesson-detail"><div className="lesson-detail-label">WHAT TO NOTICE</div><ol>{lesson.points.map((point, index) => <li key={point}><span>{String(index + 1).padStart(2, '0')}</span><p>{point}</p></li>)}</ol><button className="text-action" onClick={() => onNavigate(lesson.id === 'phishing' ? 'message' : lesson.id === 'calls' ? 'call' : 'apps')}>Practice this skill <ArrowRight size={14} /></button></div>}
     </article>)}</div>
     <div className="learn-disclaimer"><ShieldCheck size={15} /><span>For a real incident, contact your organization’s security team or local authorities through independently verified channels.</span></div>
-  </>
+  </></Localize>
 }
 
 function MessageInspector({ message, setMessage, analysis, scanning, runAnalysis, loadExample, language, dictionary }: { message: string; setMessage: (value: string) => void; analysis: MessageAnalysis | null; scanning: boolean; runAnalysis: () => void; loadExample: () => void; language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
-  return <>
-    <SectionHeading eyebrow="INSPECTOR / MESSAGE TRIAGE" title={getSiteText(language, 'messageTitle')} description={getSiteText(language, 'messageDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="INSPECTOR / MESSAGE TRIAGE" title={getSiteText(language, 'messageTitle')} description={getSiteText(language, 'messageDescription')} />
     <div className="inspector-layout"><section className="tool-panel message-panel"><div className="tool-panel-heading"><div className="tool-icon cyan-icon"><Mail size={18} /></div><div><h2>Message inspector</h2><p>Paste the message text or email headers below.</p></div><span className="local-tag"><span /> LOCAL ONLY</span></div>
       <label className="field-label" htmlFor="message-input">MESSAGE CONTENT <span>TEXT STAYS IN YOUR BROWSER</span></label><textarea id="message-input" value={message} onChange={(event) => setMessage(event.target.value)} placeholder={'Paste a suspicious email, SMS, or email header…\n\nTip: include the From: line and any URLs for a more useful check.'} />
       <div className="input-footer"><span>{message.length} CHARACTERS <span className="footer-separator">·</span> NO FILES OR LINKS OPENED</span><button className="text-action" onClick={loadExample}><Copy size={13} /> Load safe example</button></div>
@@ -470,17 +477,17 @@ function MessageInspector({ message, setMessage, analysis, scanning, runAnalysis
     </section>
     <section className={`result-panel ${analysis ? 'has-result' : ''}`} aria-live="polite">{analysis ? <AnalysisResult analysis={analysis} language={language} dictionary={dictionary} /> : <div className="empty-result"><div className="empty-radar"><Radar size={32} strokeWidth={1.2} /></div><span className="eyebrow">AWAITING INPUT</span><h2>Your analysis<br />will appear here.</h2><p>We check the text for pressure tactics, suspicious URLs, and sender mismatches.</p><div className="result-foot"><LockKeyhole size={13} /> No external sandbox used</div></div>}</section></div>
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>A clean result does not mean a message is safe.</strong> This educational tool checks a small set of text patterns and cannot verify senders, links, or attachments.</p></div>
-  </>
+  </></Localize>
 }
 
 function AnalysisResult({ analysis, language, dictionary }: { analysis: MessageAnalysis; language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
   const spoken = `${analysis.level} risk indicators found. ${analysis.findings.map((finding) => `${finding.title}. ${finding.detail}`).join('. ')}. ${analysis.recommendation}`
-  return <div className="analysis-result"><div className="result-topline"><span className="eyebrow">LOCAL HEURISTIC RESULT</span><RiskBadge level={analysis.level} /></div><div className="score-block"><div className="score-number">{analysis.score}<span>/100</span></div><div className="score-copy"><strong>{analysis.level === 'Low' ? 'Few signals found' : `${analysis.level} risk signals found`}</strong><span>Rule-based indicator, not a verdict</span></div></div><div className="score-bar"><span className={`score-fill risk-fill-${analysis.level.toLowerCase()}`} style={{ width: `${Math.max(analysis.score, 2)}%` }} /></div><div className="findings-heading"><strong>Signals detected</strong><span>{analysis.findings.length} {analysis.findings.length === 1 ? 'FINDING' : 'FINDINGS'}</span></div>
+  return <Localize language={language}><div className="analysis-result"><div className="result-topline"><span className="eyebrow">LOCAL HEURISTIC RESULT</span><RiskBadge language={language} level={analysis.level} /></div><div className="score-block"><div className="score-number">{analysis.score}<span>/100</span></div><div className="score-copy"><strong>{analysis.level === 'Low' ? 'Few signals found' : `${analysis.level} risk signals found`}</strong><span>Rule-based indicator, not a verdict</span></div></div><div className="score-bar"><span className={`score-fill risk-fill-${analysis.level.toLowerCase()}`} style={{ width: `${Math.max(analysis.score, 2)}%` }} /></div><div className="findings-heading"><strong>Signals detected</strong><span>{analysis.findings.length} {analysis.findings.length === 1 ? 'FINDING' : 'FINDINGS'}</span></div>
     <div className="confidence-line">Pattern-match confidence indicator: {analysis.confidence}%</div>
     {analysis.findings.length ? <div className="finding-list">{analysis.findings.map((finding) => <div className="finding-item" key={finding.title}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{finding.title}</strong><p>{finding.detail}</p></div><span className="finding-points">+{finding.points}</span></div>)}</div> : <div className="no-findings"><CheckCircle2 size={16} /><span>No configured red flags matched this text.</span></div>}
     <div className="recommendation"><div className="recommendation-title"><ShieldCheck size={15} /> SAFER NEXT STEP</div><p>{analysis.recommendation}</p></div>
     <button className="text-action" onClick={() => { if (!speakInLanguage(spoken, language)) window.alert(dictionary.voiceUnavailable) }}><Volume2 size={14} />{dictionary.listen}</button>
-  </div>
+  </div></Localize>
 }
 
 function CallTriage({ language, selectedClaims, toggleClaim }: { language: LanguageCode; selectedClaims: string[]; toggleClaim: (id: string) => void }) {
@@ -497,29 +504,29 @@ function CallTriage({ language, selectedClaims, toggleClaim }: { language: Langu
   const score = Math.min(100, activeSignals.reduce((total, id) => total + (id === 'codes' ? 28 : id === 'payment' || id === 'authority' ? 24 : id === 'secrecy' || id === 'voice' ? 18 : 8), 0))
   const level: RiskLevel = score >= 76 ? 'Critical' : score >= 51 ? 'High' : score >= 26 ? 'Medium' : 'Low'
   const elevated = score >= 51
-  return <>
-    <SectionHeading eyebrow="TRIAGE / CALL & VIDEO SCAMS" title={getSiteText(language, 'callTitle')} description={getSiteText(language, 'callDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="TRIAGE / CALL & VIDEO SCAMS" title={getSiteText(language, 'callTitle')} description={getSiteText(language, 'callDescription')} />
     <div className="call-layout"><section className="tool-panel call-panel"><div className="tool-panel-heading"><div className="tool-icon rose-icon"><Activity size={18} /></div><div><h2>What did they claim?</h2><p>Select all statements that match the call.</p></div><span className="scenario-id">SCENARIO 03</span></div>
       <div className="claim-list">{claims.map((claim) => <button key={claim.id} className={`claim-option ${selectedClaims.includes(claim.id) ? 'selected' : ''}`} onClick={() => toggleClaim(claim.id)}><span className="custom-check">{selectedClaims.includes(claim.id) && <Check size={13} />}</span><span className="claim-copy"><strong>{claim.label}</strong><small>{claim.detail}</small></span><ChevronRight size={15} /></button>)}</div>
       <label className="field-label transcript-label" htmlFor="call-transcript">TRANSCRIPT PATTERN MATCHER <span>OPTIONAL · LOCAL ONLY</span></label><textarea id="call-transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder="Enter a few words you heard, such as a demand to transfer money or share an OTP." />
       {detected.length > 0 && <p className="privacy-hint">Matched transcript patterns: {detected.join(', ')}.</p>}
       <div className="call-script"><div className="script-label"><span className="script-pulse" /> ON-DEVICE CALL RISK SIGNALS</div><p>Risk is based on selected tactics and text patterns. Audio is not captured, recorded, or analyzed.</p><span className="script-time">{activeSignals.length} SIGNALS <span>·</span> NO AUDIO ACCESS</span></div>
-    </section><section className="call-result"><div className="call-verdict"><div className="verdict-icon"><ShieldAlert size={21} /></div><div><span className="eyebrow">TRIAGE ASSESSMENT · {score}/100</span><h2>{elevated ? 'Treat this as suspicious.' : 'Pause and verify independently.'}</h2></div></div><RiskBadge level={level} /><p className="verdict-copy">{elevated ? 'These claims match common coercion tactics. No legitimate official should demand a secret transfer or prevent you from ending a call.' : 'A caller’s identity is not proven by caller ID, video, or an official-sounding script. Take time to verify before acting.'}</p>
+    </section><section className="call-result">    <div className="call-verdict"><div className="verdict-icon"><ShieldAlert size={21} /></div><div><span className="eyebrow">{localizeText(language, 'TRIAGE ASSESSMENT')} · {score}/100</span><h2>{elevated ? 'Treat this as suspicious.' : 'Pause and verify independently.'}</h2></div></div><RiskBadge language={language} level={level} /><p className="verdict-copy">{elevated ? 'These claims match common coercion tactics. No legitimate official should demand a secret transfer or prevent you from ending a call.' : 'A caller’s identity is not proven by caller ID, video, or an official-sounding script. Take time to verify before acting.'}</p>
       <div className="protocol-heading"><ClipboardCheck size={15} /> IMMEDIATE PROTOCOL</div><ol className="protocol-list"><li><span>01</span><p><strong>End the call.</strong> Do not argue, transfer funds, share codes, or install an app.</p></li><li><span>02</span><p><strong>Find a trusted channel.</strong> Use a number from the agency’s official website or known paperwork, not caller-provided details.</p></li><li><span>03</span><p><strong>Bring in someone you trust.</strong> If money or personal data was shared, contact your bank and local authorities promptly.</p></li></ol>
       <div className="hotline-note"><Globe2 size={15} /><p><strong>Need an official contact?</strong><br />Search your government or agency’s official website directly. For financial cyber fraud in India, call 1930 and report at cybercrime.gov.in.</p></div>
     </section></div>
     <div className="inspector-note"><CircleHelp size={16} /><p><strong>Already on a call?</strong> You can hang up. A real official will allow you to independently verify their identity through a published channel.</p></div>
-  </>
+  </></Localize>
 }
 
 function PermissionAudit({ language, permissions, togglePermission, summary }: { language: LanguageCode; permissions: string[]; togglePermission: (id: string) => void; summary: ReturnType<typeof permissionRisk> }) {
   const [appName, setAppName] = useState('')
-  return <>
-    <SectionHeading eyebrow="APP AUDIT / PERMISSION CHECKER" title={getSiteText(language, 'permissionsTitle')} description={getSiteText(language, 'permissionsDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="APP AUDIT / PERMISSION CHECKER" title={getSiteText(language, 'permissionsTitle')} description={getSiteText(language, 'permissionsDescription')} />
     <div className="permission-layout"><section className="tool-panel permission-panel"><div className="tool-panel-heading"><div className="tool-icon amber-icon"><Smartphone size={18} /></div><div><h2>Permission profile</h2><label className="app-name-field">App name<input value={appName} onChange={(event) => setAppName(event.target.value)} placeholder="Optional" /></label></div><span className="scenario-id">USER PROFILE</span></div><div className="permission-warning"><AlertTriangle size={16} /><span>Compare each requested permission with the app’s actual purpose. This checklist does not read device permissions.</span></div>
       <div className="permission-list">{appPermissions.map((permission) => <label key={permission.id} className={`permission-row ${permissions.includes(permission.id) ? 'permission-selected' : ''}`}><span className={`permission-symbol permission-${permission.id}`}>{permission.id === 'accessibility' ? <ScanLine size={16} /> : permission.id === 'sms' ? <Mail size={16} /> : permission.id === 'contacts' ? <Activity size={16} /> : permission.id === 'install' ? <ArrowDownRight size={16} /> : permission.id === 'camera' ? <Fingerprint size={16} /> : permission.id === 'location' ? <Globe2 size={16} /> : permission.id === 'overlay' ? <Layers size={16} /> : <Activity size={16} />}</span><span className="permission-copy"><strong>{permission.label}</strong><small>{permission.purpose}</small></span><input type="checkbox" checked={permissions.includes(permission.id)} onChange={() => togglePermission(permission.id)} /><span className="toggle-track" /></label>)}</div>
       <div className="permission-foot"><span><LockKeyhole size={13} /> USER-DEFINED PROFILE · NO DEVICE ACCESS</span><button className="text-action" onClick={() => { for (const id of permissions) togglePermission(id) }}><RotateCcw size={13} /> Clear selection</button></div>
-    </section><section className="permission-result"><div className="permission-score-head"><div><span className="eyebrow">COMBINATION RISK</span><h2>{summary.level} concern</h2></div><RiskBadge level={summary.level} /></div><div className="permission-score"><span>{summary.score}</span><span>/100</span><div className="score-bar"><span className={`score-fill risk-fill-${summary.level.toLowerCase()}`} style={{ width: `${Math.max(summary.score, 2)}%` }} /></div></div><div className="matrix-heading"><strong>Risk signals in this profile</strong><span>{permissions.length} ACTIVE</span></div>
+    </section><section className="permission-result"><div className="permission-score-head"><div><span className="eyebrow">COMBINATION RISK</span><h2>{summary.level} concern</h2></div><RiskBadge language={language} level={summary.level} /></div><div className="permission-score"><span>{summary.score}</span><span>/100</span><div className="score-bar"><span className={`score-fill risk-fill-${summary.level.toLowerCase()}`} style={{ width: `${Math.max(summary.score, 2)}%` }} /></div></div><div className="matrix-heading"><strong>Risk signals in this profile</strong><span>{permissions.length} ACTIVE</span></div>
       <div className="matrix-list">{permissions.length === 0 ? <div className="matrix-empty"><CheckCircle2 size={16} /> No permissions selected.</div> : appPermissions.filter((item) => permissions.includes(item.id)).map((permission) => <div className="matrix-row" key={permission.id}><span className="matrix-risk-dot" /><div><strong>{permission.label}</strong><p>{permission.purpose}</p></div></div>)}</div>
       {summary.hasSensitivePair && <div className="combo-alert"><TriangleAlert size={15} /><p><strong>High-risk combination:</strong> Accessibility plus SMS or notification access can expose codes and automate actions.</p></div>}
       {summary.hasInstallChain && <div className="combo-alert"><TriangleAlert size={15} /><p><strong>Install chain detected:</strong> Unknown-app installation plus Accessibility can enable additional software and hands-free control.</p></div>}
@@ -527,7 +534,7 @@ function PermissionAudit({ language, permissions, togglePermission, summary }: {
       <div className="recommendation permission-recommendation"><div className="recommendation-title"><ShieldCheck size={15} /> BEFORE YOU APPROVE</div><p>Ask whether each permission is essential to the app’s core feature. Deny unrelated access, verify the developer, and uninstall apps you do not trust.</p></div>
     </section></div>
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>Permissions are context-dependent.</strong> A high score is a prompt to review, not a malware verdict. This checker does not inspect installed apps or your device.</p></div>
-  </>
+  </></Localize>
 }
 
 function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
@@ -579,12 +586,12 @@ function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dic
     })
   }
   const report = [
-    'Cyber financial fraud incident report',
-    `Bank: ${incident.bank || '[Bank name]'}`,
-    `UTR / Transaction ID: ${incident.transaction || '[Transaction ID]'}`,
-    `Amount: ${incident.amount || '[Amount]'}`,
-    `Incident time: ${incident.time || '[Date and time]'}`,
-    `Scammer UPI / phone / URL: ${incident.contact || '[Identifier]'}`,
+    localizeText(language, 'Cyber financial fraud incident report'),
+    `${localizeText(language, 'Bank:')} ${incident.bank || localizeText(language, '[Bank name]')}`,
+    `${localizeText(language, 'UTR / Transaction ID:')} ${incident.transaction || localizeText(language, '[Transaction ID]')}`,
+    `${localizeText(language, 'Amount:')} ${incident.amount || localizeText(language, '[Amount]')}`,
+    `${localizeText(language, 'Incident time:')} ${incident.time || localizeText(language, '[Date and time]')}`,
+    `${localizeText(language, 'Scammer UPI / phone / URL:')} ${incident.contact || localizeText(language, '[Identifier]')}`,
   ].join('\n')
   const copyReport = async () => {
     try {
@@ -596,8 +603,8 @@ function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dic
     }
   }
 
-  return <>
-    <SectionHeading eyebrow="EMERGENCY RESPONSE / INDIA" title={getSiteText(language, 'emergencyTitle')} description={getSiteText(language, 'emergencyDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="EMERGENCY RESPONSE / INDIA" title={getSiteText(language, 'emergencyTitle')} description={getSiteText(language, 'emergencyDescription')} />
     <div className="emergency-actions"><a className="button button-emergency" href="tel:1930"><Activity size={16} /> Call 1930</a><a className="button button-secondary" href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer"><Globe2 size={15} /> cybercrime.gov.in</a><button className="text-action" onClick={() => { if (!speakInLanguage(steps.map((step) => `${step.phase}. ${step.title}. ${step.detail}`).join('. '), language)) window.alert(dictionary.voiceUnavailable) }}><Volume2 size={14} />{dictionary.listen}</button></div>
     <div className="matrix-layout">
       <section className="tool-panel matrix-panel">
@@ -656,20 +663,20 @@ function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dic
       <ClipboardCheck size={16} />
       <p><strong>Important:</strong> If money, OTPs, or IDs were shared, contact your bank, payment provider, and the relevant official cybercrime authority as quickly as possible.</p>
     </div>
-  </>
+  </></Localize>
 }
 
 function ScenarioLab({ language, questionIndex, answer, score, complete, setAnswer, next, restart }: { language: LanguageCode; questionIndex: number; answer: number | null; score: number; complete: boolean; setAnswer: (index: number) => void; next: () => void; restart: () => void }) {
   const question = quizQuestions[questionIndex]
-  return <>
-    <SectionHeading eyebrow="SCENARIO LAB / PRACTICE" title={getSiteText(language, 'scenariosTitle')} description={getSiteText(language, 'scenariosDescription')} />
+  return <Localize language={language}><>
+    <SectionHeading language={language} eyebrow="SCENARIO LAB / PRACTICE" title={getSiteText(language, 'scenariosTitle')} description={getSiteText(language, 'scenariosDescription')} />
     <div className="quiz-shell">
       {complete ? (
         <div className="quiz-complete">
           <div className="complete-mark"><BadgeCheck size={29} /></div>
           <span className="eyebrow">SESSION COMPLETE</span>
           <h2>{score === quizQuestions.length ? 'Nicely spotted.' : 'Good practice.'}</h2>
-          <p>You identified {score} of {quizQuestions.length} safer responses. The explanations are the useful part; take them into the next unexpected message.</p>
+          <p>{localizeText(language, `You identified ${score} of ${quizQuestions.length} safer responses. The explanations are the useful part; take them into the next unexpected message.`)}</p>
           <div className="complete-score"><strong>{String(score).padStart(2, '0')}<span> / {quizQuestions.length}</span></strong><span>SAFER CHOICES</span></div>
           <button className="button button-primary" onClick={restart}><RotateCcw size={15} /> Run it again</button>
         </div>
@@ -688,7 +695,7 @@ function ScenarioLab({ language, questionIndex, answer, score, complete, setAnsw
       )}
     </div>
     <div className="quiz-privacy"><LockKeyhole size={14} /><span>Your choices stay in this tab. No account, tracking, or external scoring.</span></div>
-  </>
+  </></Localize>
 }
 
 export default App

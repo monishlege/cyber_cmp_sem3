@@ -10,9 +10,17 @@ require.extensions['.ts'] = (module, filename) => {
   }).outputText
   module._compile(output, filename)
 }
+require.extensions['.tsx'] = (module, filename) => {
+  const source = fs.readFileSync(filename, 'utf8')
+  const output = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText
+  module._compile(output, filename)
+}
 
 const { analyzeUrl } = require('../src/lib/url-analyzer.ts')
 const { analyzeMessage, permissionRisk } = require('../src/lib/security.ts')
+const { localizeText } = require('../src/i18n/localize.tsx')
 const { languages } = require('../src/i18n/languages.ts')
 const { getDictionary } = require('../src/i18n/dictionaries/index.ts')
 const { getSiteText, siteTextKeys } = require('../src/i18n/site-text.ts')
@@ -63,4 +71,49 @@ test('language selector and dictionaries cover English plus all scheduled langua
   assert.equal(languages.find((language) => language.code === 'ur').dir, 'rtl')
   assert.equal(languages.find((language) => language.code === 'ks').dir, 'rtl')
   assert.equal(languages.find((language) => language.code === 'sd').dir, 'rtl')
+})
+
+test('Kannada localizes every scenario quiz prompt, choice, and explanation', () => {
+  const quizCopy = [
+    'A buyer says they sent money and asks you to approve a collect request.',
+    '“Accept the UPI request to receive your payment.”',
+    'Approve the request to receive the money',
+    'Decline it and check your bank app for incoming funds',
+    'Share your UPI PIN so they can complete the transfer',
+    'A UPI collect request asks you to pay. You never need to enter your PIN to receive money.',
+    'A caller threatens arrest and demands a transfer to a “safe account.”',
+    '“Stay on this video call. Do not speak to your family while our investigation is active.”',
+    'Keep the call secret and move your savings',
+    'End the call and verify independently with the named agency',
+    'Send an OTP so they can confirm your identity',
+    'Officials do not conduct digital arrests or ask you to transfer money to clear an investigation. End contact and verify through official channels.',
+    'A text warns your bank account will be blocked unless you update KYC.',
+    'The SMS asks you to open an unfamiliar link and upload identity documents.',
+    'Open the link before the deadline',
+    'Use the bank’s official app or verified contact to check',
+    'Reply with your Aadhaar and PAN numbers',
+    'Urgent KYC messages can lead to identity theft. Verify through the bank’s official app or contact details you find independently.',
+    'A recruiter promises a job after you pay a refundable registration fee.',
+    'The offer arrived over chat, asks for payment today, and has no verifiable company contact.',
+    'Pay to secure the role',
+    'Verify the company and recruiter using independently found contacts',
+    'Send your bank login to confirm salary details',
+    'Legitimate hiring should not require an urgent personal payment or banking credentials. Verify the role through the company’s official careers page.',
+    'A support agent asks you to install an APK sent in a message.',
+    'They say the app is needed to refund a failed payment.',
+    'Install it and grant requested permissions',
+    'Do not install it; contact the provider through its official app',
+    'Disable security protections to allow installation',
+    'Untrusted APKs can steal data or enable remote control. A refund never requires installing an app from a message.',
+    'A familiar voice urgently asks you to send money and keep it secret.',
+    'The call sounds like a relative but the number is unfamiliar.',
+    'Transfer immediately because you recognize the voice',
+    'Call the person back on a known number and use a family check phrase',
+    'Share an OTP so they can prove who they are',
+    'Voice cloning can imitate someone you know. Verify using a separate trusted channel and never share authentication codes.',
+  ]
+  for (const text of quizCopy) assert.notEqual(localizeText('kn', text), text, `Untranslated Kannada quiz copy: ${text}`)
+  assert.match(localizeText('kn', 'You identified 6 of 6 safer responses. The explanations are the useful part; take them into the next unexpected message.'), /ನೀವು 6 ರಲ್ಲಿ 6/)
+  assert.equal(localizeText('kn', 'High risk signals found'), 'ಹೆಚ್ಚಿನ ಅಪಾಯದ ಸೂಚನೆಗಳು ಕಂಡುಬಂದಿವೆ')
+  assert.notEqual(localizeText('kn', 'Do not reply, open links, or send money. Verify through a separate, trusted channel and report the message.'), 'Do not reply, open links, or send money. Verify through a separate, trusted channel and report the message.')
 })
