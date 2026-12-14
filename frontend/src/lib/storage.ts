@@ -5,7 +5,6 @@ export type TrainingSession = {
 }
 
 export type LocalProfile = {
-  lightMode: boolean
   sessions: TrainingSession[]
 }
 
@@ -15,10 +14,10 @@ const MAX_SESSIONS = 100
 export function readLocalProfile(): LocalProfile {
   try {
     const stored = localStorage.getItem(PROFILE_KEY)
-    if (!stored) return { lightMode: false, sessions: [] }
+    if (!stored) return { sessions: [] }
 
     const value: unknown = JSON.parse(stored)
-    if (!value || typeof value !== 'object') return { lightMode: false, sessions: [] }
+    if (!value || typeof value !== 'object') return { sessions: [] }
 
     const candidate = value as Partial<LocalProfile>
     const sessions = Array.isArray(candidate.sessions)
@@ -33,16 +32,15 @@ export function readLocalProfile(): LocalProfile {
       ).slice(0, MAX_SESSIONS)
       : []
 
-    return { lightMode: candidate.lightMode === true, sessions }
+    return { sessions }
   } catch {
-    return { lightMode: false, sessions: [] }
+    return { sessions: [] }
   }
 }
 
 export function writeLocalProfile(profile: LocalProfile): boolean {
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify({
-      lightMode: profile.lightMode,
       sessions: profile.sessions.slice(0, MAX_SESSIONS),
     }))
     return true
@@ -57,7 +55,7 @@ export function exportLocalProfile(profile: LocalProfile) {
     exportedAt: new Date().toISOString(),
     storage: 'local-only',
     note: 'Training summaries only. Message contents and analysis text are never stored.',
-    preferences: { lightMode: profile.lightMode },
+    preferences: { appearance: 'system' },
     trainingSessions: profile.sessions,
   }
 }
