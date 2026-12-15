@@ -18,16 +18,43 @@ export type UrlAnalysis = {
 const BRANDS = [
   'sbi', 'hdfc', 'icici', 'axis', 'kotak', 'npci', 'upi', 'uidai',
   'indiapost', 'paytm', 'phonepe', 'gpay', 'irctc', 'epfo', 'incometax',
-  'google', 'amazon', 'flipkart',
+  'google', 'amazon', 'flipkart', 'apple', 'microsoft', 'paypal',
 ]
+const TRUSTED_BRAND_DOMAINS: Record<string, string[]> = {
+  sbi: ['sbi.co.in', 'onlinesbi.sbi'],
+  hdfc: ['hdfcbank.com'],
+  icici: ['icicibank.com'],
+  axis: ['axisbank.com'],
+  kotak: ['kotak.com'],
+  npci: ['npci.org.in'],
+  uidai: ['uidai.gov.in'],
+  indiapost: ['indiapost.gov.in'],
+  paytm: ['paytm.com'],
+  phonepe: ['phonepe.com'],
+  gpay: ['google.com'],
+  google: ['google.com', 'google.co.in'],
+  amazon: ['amazon.com', 'amazon.in', 'amazon.co.in'],
+  flipkart: ['flipkart.com'],
+  apple: ['apple.com'],
+  microsoft: ['microsoft.com'],
+  paypal: ['paypal.com'],
+  irctc: ['irctc.co.in'],
+  epfo: ['epfindia.gov.in'],
+  incometax: ['incometax.gov.in'],
+}
+const BRAND_LURE_WORDS = '(?:login|secure|verify|account|bank|update|support|online|offers)'
 const SUSPICIOUS_TLDS = new Set(['xyz', 'top', 'click', 'icu', 'tk', 'gq', 'ml', 'cf', 'work'])
-const PHISHING_TOKENS = ['kyc-update', 'verify-pan', 'refund-claim', 'account-block']
+const PHISHING_TOKENS = [
+  'kyc-update', 'update-kyc', 'kyc-verification', 'verify-pan', 'pan-update',
+  'aadhaar-update', 'refund-claim', 'claim-refund', 'upi-refund', 'account-block',
+  'account-suspended', 'verify-account', 'account-verification',
+]
 const SHORTENERS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'is.gd', 'rb.gy', 'cutt.ly'])
 const LOOKALIKE_MAP: Record<string, string> = {
-  'а': 'a', 'ɑ': 'a', 'с': 'c', 'ԁ': 'd', 'е': 'e', 'ҽ': 'e',
+  'а': 'a', 'ɑ': 'a', 'α': 'a', 'с': 'c', 'ԁ': 'd', 'е': 'e', 'ε': 'e', 'ҽ': 'e',
   'һ': 'h', 'і': 'i', 'ј': 'j', 'к': 'k', 'ӏ': 'l', 'ո': 'n',
-  'о': 'o', 'р': 'p', 'ԛ': 'q', 'ѕ': 's', 'т': 't', 'υ': 'u',
-  'ν': 'v', 'х': 'x', 'у': 'y', 'з': 'z', 'Α': 'a', 'Β': 'b',
+  'о': 'o', 'ο': 'o', 'р': 'p', 'ρ': 'p', 'ԛ': 'q', 'ѕ': 's', 'т': 't', 'υ': 'u',
+  'ν': 'v', 'х': 'x', 'χ': 'x', 'у': 'y', 'з': 'z', 'Α': 'a', 'Β': 'b',
   'Ε': 'e', 'Ζ': 'z', 'Η': 'h', 'Ι': 'i', 'Κ': 'k', 'Μ': 'm',
   'Ν': 'n', 'Ο': 'o', 'Ρ': 'p', 'Τ': 't', 'Υ': 'y', 'Χ': 'x',
 }
@@ -93,6 +120,44 @@ function addSignal(signals: UrlSignal[], signal: UrlSignal): void {
   if (!signals.some((item) => item.id === signal.id)) signals.push(signal)
 }
 
+function getRawHostname(raw: string): string {
+  const withoutScheme = raw.replace(/^[a-z][a-z\d+.-]*:\/\//i, '')
+  const authority = withoutScheme.split(/[/?#]/, 1)[0] ?? ''
+  const hostAndPort = authority.slice(authority.lastIndexOf('@') + 1)
+  if (hostAndPort.startsWith('[')) return hostAndPort.slice(1, hostAndPort.indexOf(']'))
+  return hostAndPort.replace(/:\d+$/, '').toLowerCase()
+}
+
+function isTrustedBrandDomain(hostname: string, brand: string): boolean {
+  const normalizedHostname = hostname.replace(/\.$/, '')
+  return (TRUSTED_BRAND_DOMAINS[brand] ?? []).some((domain) =>
+    normalizedHostname === domain || normalizedHostname.endsWith(`.${domain}`),
+  )
+}
+
+function resemblesBrand(label: string, brand: string): boolean {
+  const normalized = label.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^a-z0-9]/g, '')
+  const withoutLureWord = normalized.replace(new RegExp(`^(?:${BRAND_LURE_WORDS})|(?:${BRAND_LURE_WORDS})$`, 'g'), '')
+  if (normalized === brand || withoutLureWord === brand) return true
+  const distance = levenshtein(normalized, brand)
+  return (distance === 1 && Math.min(normalized.length, brand.length) >= 4)
+    || (jaroWinkler(normalized, brand) >= 0.88 && distance <= 2)
+}
+
+function decodeRepeatedly(value: string): string {
+  let decoded = value
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const next = decodeURIComponent(decoded)
+      if (next === decoded) break
+      decoded = next
+    } catch {
+      break
+    }
+  }
+  return decoded
+}
+
 export function analyzeUrl(input: string): UrlAnalysis {
   const raw = input.trim()
   let parsed: URL | null = null
@@ -112,31 +177,28 @@ export function analyzeUrl(input: string): UrlAnalysis {
   }
 
   const hostname = parsed.hostname.toLowerCase()
-  const visibleHost = raw.toLowerCase().split(/[/?#]/, 1)[0].replace(/^[a-z][a-z\d+.-]*:\/\//, '').split('@').pop() ?? ''
-  const asciiLabel = hostname.replace(/^www\./, '').split('.')[0] ?? ''
-  const unicodeLabel = visibleHost.replace(/:\d+$/, '').split('.')[0] ?? ''
-  const deconfusedLabel = Array.from(unicodeLabel, (character) => LOOKALIKE_MAP[character] ?? character).join('').toLowerCase()
-
-  if (hostname.includes('xn--') || /[\u0370-\u03ff\u0400-\u052f]/u.test(raw)) {
+  const rawHostname = getRawHostname(raw)
+  const hasNonAsciiHost = /[^\x20-\x7e]/u.test(rawHostname)
+  const hasGreekOrCyrillic = /[\u0370-\u03ff\u0400-\u052f]/u.test(rawHostname)
+  const hasLatin = /[a-z]/i.test(rawHostname)
+  if (hostname.includes('xn--') || hasNonAsciiHost) {
     addSignal(signals, { id: 'idn', title: 'Internationalized or punycode hostname', detail: 'This address uses encoded or non-Latin characters. Inspect the registered domain carefully; visual similarity does not establish ownership.', weight: 2.3 })
-  } else if (deconfusedLabel !== asciiLabel && /[\u0370-\u03ff\u0400-\u052f]/u.test(unicodeLabel)) {
+  }
+  if (hasGreekOrCyrillic && hasLatin) {
     addSignal(signals, { id: 'mixed-script', title: 'Possible mixed-script look-alike', detail: 'Some hostname characters resemble Latin letters but come from another writing system.', weight: 2.6 })
   }
 
   const hostParts = hostname.split('.')
-  const registrableCandidate = hostParts.length > 1 ? hostParts.slice(0, -1).join('.') : hostname
+  const rawHostParts = rawHostname.split('.')
   const brandMatch = BRANDS.find((brand) => {
-    const labels = registrableCandidate.split('.')
-    return labels.some((label) => {
-      if (label === brand || label.length < 3) return false
-      const withLureWordsRemoved = label.replace(/(?:login|secure|verify|account|bank|update|support|online|offers)/g, '').replace(/[-.]/g, '')
-      if (withLureWordsRemoved === brand) return true
-      const distance = levenshtein(label, brand)
-      return (distance === 1 && Math.min(label.length, brand.length) >= 4) || (jaroWinkler(label, brand) >= 0.88 && distance <= 2)
-    })
+    if (isTrustedBrandDomain(hostname, brand)) return false
+    const labels = [...hostParts, ...rawHostParts.map((label) =>
+      Array.from(label, (character) => LOOKALIKE_MAP[character] ?? character).join('').toLowerCase(),
+    )]
+    return labels.some((label) => label.length >= 3 && resemblesBrand(label, brand))
   })
   if (brandMatch) {
-    addSignal(signals, { id: 'brand-typo', title: 'Possible brand typosquatting', detail: `A hostname label resembles “${brandMatch}” but is not an exact match. Visit the organization through a known address instead.`, weight: 2.1 })
+    addSignal(signals, { id: 'brand-typo', title: 'Possible brand typosquatting', detail: `A hostname label matches or resembles “${brandMatch}”, but the domain is not in the built-in official-domain list. Visit the organization through a known address instead.`, weight: 2.1 })
   }
 
   const tld = hostParts[hostParts.length - 1] ?? ''
@@ -156,7 +218,8 @@ export function analyzeUrl(input: string): UrlAnalysis {
     addSignal(signals, { id: 'hyphens', title: 'Many hyphens in hostname', detail: 'The hostname contains several hyphens, a pattern sometimes used to imitate legitimate brand domains.', weight: 0.9 })
   }
 
-  const normalizedText = `${hostname}${parsed.pathname}${parsed.search}`.toLowerCase()
+  const decodedPathAndSearch = decodeRepeatedly(`${parsed.pathname}${parsed.search}`)
+  const normalizedText = `${hostname}${decodedPathAndSearch}`.toLowerCase()
   const pathMatches = PHISHING_TOKENS.filter((token) => normalizedText.includes(token))
   if (pathMatches.length) {
     addSignal(signals, { id: 'path-token', title: 'Credential or payment lure in URL path', detail: `Matched path wording: ${pathMatches.join(', ')}. These are common lures; confirm requests through the official app or website.`, weight: 1.6 })

@@ -40,9 +40,35 @@ test('brand look-alike, suspicious suffix, and phishing path are explained', () 
   assert.ok(result.probability >= 60)
 })
 
+test('known official brand domains are not treated as look-alikes', () => {
+  for (const url of ['https://www.sbi.co.in', 'https://accounts.google.com', 'https://support.apple.com', 'https://google.com.', 'https://www.amazon.co.in']) {
+    assert.ok(!analyzeUrl(url).signals.some((signal) => signal.id === 'brand-typo'), url)
+  }
+})
+
+test('exact brand labels on an unrelated domain are flagged', () => {
+  const result = analyzeUrl('https://login.google.example/account')
+  assert.ok(result.signals.some((signal) => signal.id === 'brand-typo'))
+})
+
 test('punycode hostname is flagged', () => {
   const result = analyzeUrl('https://xn--pple-43d.com')
   assert.ok(result.signals.some((signal) => signal.id === 'idn'))
+})
+
+test('mixed-script hostnames and percent-encoded lure paths are detected', () => {
+  const mixedScript = analyzeUrl('https://раypal.example')
+  assert.ok(mixedScript.signals.some((signal) => signal.id === 'mixed-script'))
+  assert.ok(mixedScript.signals.some((signal) => signal.id === 'idn'))
+  assert.ok(mixedScript.signals.some((signal) => signal.id === 'brand-typo'))
+
+  for (const url of [
+    'https://example.com/%6b%79%63-update',
+    'https://example.com/%256b%2579%2563-update',
+    'https://example.com/account-suspended',
+  ]) {
+    assert.ok(analyzeUrl(url).signals.some((signal) => signal.id === 'path-token'), url)
+  }
 })
 
 test('message analysis matches Hinglish scam terms and analyzes extracted links', () => {
