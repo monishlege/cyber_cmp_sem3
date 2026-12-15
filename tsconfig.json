@@ -1,4 +1,4 @@
 {
   "extends": "./frontend/tsconfig.json",
-  "include": ["frontend/src", "backend/api", "backend/lib", "api"]
+  "include": ["frontend/src", "api"]
 }

@@ -10,10 +10,11 @@ export type UrlAnalysis = {
   normalizedUrl: string | null
   hostname: string | null
   score: number
-  probability: number
   level: 'Low' | 'Medium' | 'High' | 'Critical'
   signals: UrlSignal[]
 }
+
+export const MAX_URL_LENGTH = 4096
 
 const BRANDS = [
   'sbi', 'hdfc', 'icici', 'axis', 'kotak', 'npci', 'upi', 'uidai',
@@ -159,6 +160,12 @@ function decodeRepeatedly(value: string): string {
 }
 
 export function analyzeUrl(input: string): UrlAnalysis {
+  if (input.length > MAX_URL_LENGTH) {
+    return {
+      input: input.slice(0, MAX_URL_LENGTH), normalizedUrl: null, hostname: null, score: 0,
+      level: 'Low', signals: [{ id: 'invalid', title: 'URL is too long', detail: `Enter a URL no longer than ${MAX_URL_LENGTH} characters.`, weight: 0 }],
+    }
+  }
   const raw = input.trim()
   let parsed: URL | null = null
   try {
@@ -171,7 +178,7 @@ export function analyzeUrl(input: string): UrlAnalysis {
   const signals: UrlSignal[] = []
   if (!parsed) {
     return {
-      input: raw, normalizedUrl: null, hostname: null, score: 0, probability: 0,
+      input: raw, normalizedUrl: null, hostname: null, score: 0,
       level: 'Low', signals: [{ id: 'invalid', title: 'URL could not be parsed', detail: 'Enter a complete web address with a valid hostname.', weight: 0 }],
     }
   }
@@ -236,14 +243,13 @@ export function analyzeUrl(input: string): UrlAnalysis {
   }
 
   const weightedScore = signals.reduce((sum, signal) => sum + signal.weight, 0)
-  const probability = Math.round((1 / (1 + Math.exp(-(weightedScore - 2.25)))) * 100)
-  const level = probability >= 80 ? 'Critical' : probability >= 60 ? 'High' : probability >= 35 ? 'Medium' : 'Low'
+  const score = Math.round((1 / (1 + Math.exp(-(weightedScore - 2.25)))) * 100)
+  const level = score >= 80 ? 'Critical' : score >= 60 ? 'High' : score >= 35 ? 'Medium' : 'Low'
   return {
     input: raw,
     normalizedUrl: parsed.href,
     hostname,
-    score: probability,
-    probability,
+    score,
     level,
     signals,
   }

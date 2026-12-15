@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck,
   BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck,
@@ -8,9 +8,10 @@ import {
 } from 'lucide-react'
 import { Capacitor } from '@capacitor/core'
 import { Share } from '@capacitor/share'
-import { analyzeMessage, appPermissions, permissionRisk, type MessageAnalysis, type RiskLevel } from './lib/security'
-import { exportLocalProfile, readLocalProfile, writeLocalProfile, type TrainingSession } from './lib/storage'
-import { analyzeUrl } from './lib/url-analyzer'
+import { analyzeMessage, appPermissions, MAX_MESSAGE_LENGTH, permissionRisk, type MessageAnalysis, type RiskLevel } from './lib/security'
+import { clearLocalProfile, exportLocalProfile, exportTrainingCsv, readLocalProfile, writeLocalProfile, type TrainingSession } from './lib/storage'
+import { analyzeUrl, MAX_URL_LENGTH } from './lib/url-analyzer'
+import { estimateCrackTime, estimatePassword, MAX_PASSWORD_LENGTH } from './lib/password-analyzer'
 import { languages, type LanguageCode } from './i18n/languages'
 import { getDictionary } from './i18n/dictionaries'
 import { getSiteText, type SiteTextKey } from './i18n/site-text'
@@ -124,17 +125,15 @@ function SectionHeading({ language, eyebrow, title, description }: { language: L
 }
 
 function App() {
+  const infoDialogRef = useRef<HTMLElement | null>(null)
   const [activeView, setActiveView] = useState<ViewId>(() => viewFromPath(window.location.pathname))
-  const [language, setLanguage] = useState<LanguageCode>(() => {
-    const saved = window.localStorage.getItem('bhashashield.language')
-    return languages.some((item) => item.code === saved) ? saved as LanguageCode : 'en'
-  })
+  const [language, setLanguage] = useState<LanguageCode>('en')
   const [showInfo, setShowInfo] = useState(false)
   const [trainingSessions, setTrainingSessions] = useState<TrainingSession[]>(() => readLocalProfile().sessions)
   const [storageAvailable, setStorageAvailable] = useState(true)
   const [message, setMessage] = useState('')
   const [analysis, setAnalysis] = useState<MessageAnalysis | null>(null)
-  const [scanning, setScanning] = useState(false)
+  const [analysisError, setAnalysisError] = useState<string | null>(null)
   const [openLesson, setOpenLesson] = useState<string | null>(null)
   const [selectedClaims, setSelectedClaims] = useState<string[]>(['package', 'payment'])
   const [permissions, setPermissions] = useState<string[]>(['accessibility', 'sms', 'contacts'])
@@ -144,7 +143,9 @@ function App() {
   const [quizComplete, setQuizComplete] = useState(false)
 
   useEffect(() => {
-    setStorageAvailable(writeLocalProfile({ sessions: trainingSessions }))
+    setStorageAvailable(trainingSessions.length
+      ? writeLocalProfile({ sessions: trainingSessions })
+      : clearLocalProfile())
   }, [trainingSessions])
 
   useEffect(() => {
@@ -156,8 +157,32 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = languages.find((item) => item.code === language)?.tag ?? 'en-IN'
     document.documentElement.dir = languages.find((item) => item.code === language)?.dir ?? 'ltr'
-    window.localStorage.setItem('bhashashield.language', language)
   }, [language])
+
+  useEffect(() => {
+    if (!showInfo) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowInfo(false)
+        return
+      }
+      if (event.key !== 'Tab') return
+      const dialog = infoDialogRef.current
+      if (!dialog) return
+      const focusable = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first?.focus()
+      }
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [showInfo])
 
   const navigate = (view: ViewId) => {
     setActiveView(view)
@@ -186,16 +211,19 @@ function App() {
   }, [])
 
   const runAnalysis = () => {
-    setScanning(true)
-    window.setTimeout(() => {
+    try {
       setAnalysis(analyzeMessage(message))
-      setScanning(false)
-    }, 650)
+      setAnalysisError(null)
+    } catch (error) {
+      setAnalysis(null)
+      setAnalysisError(error instanceof Error ? error.message : 'Message analysis could not be completed.')
+    }
   }
 
   const loadExample = () => {
     setMessage('From: Account Security <alerts@secure-account-check.co>\nSubject: URGENT — account suspended\n\nYour account is suspended. Verify immediately to avoid an arrest warrant and restore access: https://bit.ly/secure-review')
     setAnalysis(null)
+    setAnalysisError(null)
   }
 
   const restartQuiz = () => {
@@ -211,23 +239,38 @@ function App() {
     setQuizComplete(true)
   }
 
-  const exportProgress = async () => {
-    const data = exportLocalProfile({ sessions: trainingSessions })
-    const json = JSON.stringify(data, null, 2)
-    if (Capacitor.isNativePlatform()) {
-      await Share.share({ title: 'CyberGuard AI training progress', text: json, dialogTitle: 'Export training progress' })
-      return
+  const exportProgress = async (format: 'json' | 'csv') => {
+    let downloadUrl: string | null = null
+    try {
+      const profile = { sessions: trainingSessions }
+      const content = format === 'json'
+        ? JSON.stringify(exportLocalProfile(profile), null, 2)
+        : exportTrainingCsv(profile)
+      const fileName = `cyberguard-training-progress.${format}`
+      const mimeType = format === 'json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8'
+      if (Capacitor.isNativePlatform()) {
+        await Share.share({ title: 'CyberGuard AI training progress', text: content, dialogTitle: 'Export training progress' })
+        return
+      }
+      downloadUrl = URL.createObjectURL(new Blob([content], { type: mimeType }))
+      const link = document.createElement('a')
+      link.href = downloadUrl
+      link.download = fileName
+      link.hidden = true
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } catch {
+      window.alert(`Could not export progress as ${format.toUpperCase()}. Please try again.`)
+    } finally {
+      const urlToRevoke = downloadUrl
+      if (urlToRevoke) window.setTimeout(() => URL.revokeObjectURL(urlToRevoke), 1000)
     }
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'cyberguard-training-progress.json'
-    link.click()
-    URL.revokeObjectURL(url)
   }
 
   const clearProgress = () => {
     if (!window.confirm('Clear all saved training history from this device? This cannot be undone.')) return
+    setStorageAvailable(clearLocalProfile())
     setTrainingSessions([])
   }
 
@@ -247,7 +290,7 @@ function App() {
         <div className="workspace-label">WORKSPACE <span>PERSONAL</span></div>
         <nav className="primary-nav" aria-label="Primary navigation">
           {navigation.map(({ id, text, icon: Icon }) => (
-            <button key={id} className={`nav-item ${activeView === id ? 'active' : ''}`} onClick={() => navigate(id)}>
+            <button key={id} className={`nav-item ${activeView === id ? 'active' : ''}`} aria-current={activeView === id ? 'page' : undefined} onClick={() => navigate(id)}>
               <Icon size={17} strokeWidth={1.8} /><span>{getSiteText(language, text)}</span>{activeView === id && <ChevronRight className="nav-current" size={14} />}
             </button>
           ))}
@@ -261,11 +304,14 @@ function App() {
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><ChevronRight size={13} /><strong>{selectedNav ? getSiteText(language, selectedNav.text) : ''}</strong></div>
           <div className="topbar-actions">
-            <div className="system-state"><span className={`live-dot ${scanning ? 'scanning-dot' : ''}`} /> <span>{scanning ? 'ANALYZING' : 'READY'}</span></div>
+            <div className="system-state"><span className="live-dot" /> <span>LOCAL ANALYSIS</span></div>
             <span className="topbar-divider" />
-            <label className="language-control"><Languages size={14} /><select aria-label={dictionary.language} value={language} onChange={(event) => setLanguage(event.target.value as LanguageCode)}>{languages.map((item) => <option key={item.code} value={item.code}>{item.nativeName}</option>)}</select></label>
-            <button className="icon-button" onClick={() => setShowInfo(true)} aria-label="Project and team information" title="Project and team information"><Info size={16} /></button>
-            <span className="avatar">CG</span>
+            <label className="language-control"><Languages size={14} /><select aria-label={dictionary.language} value={language} onChange={(event) => {
+              const selected = languages.find((item) => item.code === event.target.value)
+              if (selected) setLanguage(selected.code)
+            }}>{languages.map((item) => <option key={item.code} value={item.code}>{item.nativeName}</option>)}</select></label>
+            <button className="icon-button" onClick={() => setShowInfo(true)} aria-label="Project and team information" aria-haspopup="dialog" aria-expanded={showInfo} title="Project and team information"><Info size={16} /></button>
+            <span className="avatar" aria-hidden="true">CG</span>
           </div>
         </header>
 
@@ -274,7 +320,11 @@ function App() {
           {activeView === 'url' && <UrlScanner language={language} dictionary={dictionary} />}
           {activeView === 'password' && <PasswordAudit language={language} dictionary={dictionary} />}
           {activeView === 'learn' && <Learn language={language} openLesson={openLesson} setOpenLesson={setOpenLesson} onNavigate={navigate} />}
-          {activeView === 'message' && <MessageInspector message={message} setMessage={setMessage} analysis={analysis} scanning={scanning} runAnalysis={runAnalysis} loadExample={loadExample} language={language} dictionary={dictionary} />}
+          {activeView === 'message' && <MessageInspector message={message} setMessage={(value) => {
+            setMessage(value)
+            setAnalysis(null)
+            setAnalysisError(null)
+          }} analysis={analysis} analysisError={analysisError} runAnalysis={runAnalysis} loadExample={loadExample} language={language} dictionary={dictionary} />}
           {activeView === 'call' && <CallTriage language={language} selectedClaims={selectedClaims} toggleClaim={toggleClaim} />}
           {activeView === 'apps' && <PermissionAudit language={language} permissions={permissions} togglePermission={togglePermission} summary={permissionSummary} />}
           {activeView === 'matrix' && <EmergencyMatrix language={language} dictionary={dictionary} />}
@@ -289,21 +339,21 @@ function App() {
         </main>
         <footer className="page-footer"><span>BHASHASHIELD <span className="footer-separator">/</span> CYBER SAFETY</span><span>LOCAL ANALYSIS <span className="footer-separator">·</span> NO API KEYS</span></footer>
       </div>
-      {showInfo && <div className="modal-backdrop" role="presentation" onClick={() => setShowInfo(false)}><section className="info-modal" role="dialog" aria-modal="true" aria-labelledby="info-title" onClick={(event) => event.stopPropagation()}><button className="icon-button modal-close" onClick={() => setShowInfo(false)} aria-label="Close"><X size={17} /></button><div className="eyebrow">PROJECT &amp; TEAM</div><h2 id="info-title">BhashaShield</h2><p>CyberGuard AI helps people recognize common online fraud patterns and find safer next steps. It uses built-in heuristics, does not require API keys, and does not store pasted messages or passwords.</p><p><strong>Team:</strong> CyberGuard AI project team</p><p className="modal-note">Risk scores are educational signals, not proof that a link, message, app, or caller is safe or malicious.</p></section></div>}
+      {showInfo && <div className="modal-backdrop" role="presentation" onClick={() => setShowInfo(false)}><section ref={infoDialogRef} className="info-modal" role="dialog" aria-modal="true" aria-labelledby="info-title" onClick={(event) => event.stopPropagation()}><button className="icon-button modal-close" onClick={() => setShowInfo(false)} aria-label="Close" autoFocus><X size={17} /></button><div className="eyebrow">PROJECT &amp; TEAM</div><h2 id="info-title">BhashaShield</h2><p>CyberGuard AI helps people recognize common online fraud patterns and find safer next steps. It uses built-in heuristics, does not require API keys, and does not store pasted messages or passwords.</p><p><strong>Team:</strong> CyberGuard AI project team</p><p className="modal-note">Risk scores are educational signals, not proof that a link, message, app, or caller is safe or malicious.</p></section></div>}
     </div>
     </Localize>
   )
 }
 
-function Overview({ language, onNavigate, sessions, storageAvailable, exportProgress, clearProgress }: { language: LanguageCode; onNavigate: (view: ViewId) => void; sessions: TrainingSession[]; storageAvailable: boolean; exportProgress: () => void; clearProgress: () => void }) {
+function Overview({ language, onNavigate, sessions, storageAvailable, exportProgress, clearProgress }: { language: LanguageCode; onNavigate: (view: ViewId) => void; sessions: TrainingSession[]; storageAvailable: boolean; exportProgress: (format: 'json' | 'csv') => Promise<void>; clearProgress: () => void }) {
   const answered = sessions.reduce((total, session) => total + session.total, 0)
   const correct = sessions.reduce((total, session) => total + session.correct, 0)
   const accuracy = answered ? Math.round((correct / answered) * 100) : 0
   const lastSession = sessions[0] ? new Date(sessions[0].completedAt).toLocaleDateString() : 'Not yet'
   return <Localize language={language}><>
-    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> YOUR SECURITY DESK</div><h1>{getSiteText(language, 'homeTitle')}</h1><p className="welcome-copy">{getSiteText(language, 'homeDescription')}</p></div><div className="date-chip"><Activity size={14} /> PERSONAL WORKSPACE <span className="date-dot" /> ALL SYSTEMS NOMINAL</div></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> YOUR SECURITY DESK</div><h1>{getSiteText(language, 'homeTitle')}</h1><p className="welcome-copy">{getSiteText(language, 'homeDescription')}</p></div><div className="date-chip"><Activity size={14} /> PERSONAL WORKSPACE <span className="date-dot" /> ON-DEVICE TOOLS</div></div>
     <div className="overview-banner"><img className="hero-illustration" src="/bhashashield-security-hero.svg" alt="" aria-hidden="true" /><div className="banner-content"><span className="banner-kicker"><span className="live-dot" /> AWARENESS OVERVIEW</span><h2>Make the next click<br /><em>a conscious one.</em></h2><p>Built-in tools and practical guidance for safer everyday decisions.</p><button className="button button-primary" onClick={() => onNavigate('challenge')}>Start a scenario <ArrowRight size={15} /></button></div><div className="banner-index">01 <span>/</span> 04</div></div>
-    <section className="progress-panel"><div className="progress-panel-heading"><div><div className="eyebrow">YOUR PRACTICE</div><h2>Training history</h2></div><span className={`storage-status ${storageAvailable ? '' : 'storage-warning'}`}><span />{storageAvailable ? 'SAVED ON THIS DEVICE' : 'LOCAL STORAGE UNAVAILABLE'}</span></div><div className="progress-body"><div className="progress-stats"><div><span>SCENARIOS COMPLETED</span><strong>{sessions.length}</strong></div><div><span>SAFER CHOICES</span><strong>{answered ? `${accuracy}%` : '—'}</strong></div><div><span>LAST PRACTICE</span><strong>{lastSession}</strong></div></div><div className="progress-history">{sessions.length ? <>{sessions.slice(0, 4).map((session) => <div className="history-row" key={session.completedAt}><span>{new Date(session.completedAt).toLocaleString()}</span><strong>{session.correct} / {session.total} safer choices</strong></div>)}</> : <p className="history-empty">Complete a scenario challenge to start a private training history on this device.</p>}</div></div><div className="progress-actions"><button className="text-action" onClick={exportProgress}><Download size={14} /> Export progress</button><button className="text-action clear-action" onClick={clearProgress} disabled={!sessions.length}><Trash2 size={14} /> Clear history</button><span>Only quiz summaries are saved. Pasted messages are never stored.</span></div></section>
+    <section className="progress-panel"><div className="progress-panel-heading"><div><div className="eyebrow">YOUR PRACTICE</div><h2>Training history</h2></div><span className={`storage-status ${storageAvailable ? '' : 'storage-warning'}`}><span />{storageAvailable ? 'SAVED ON THIS DEVICE' : 'LOCAL STORAGE UNAVAILABLE'}</span></div><div className="progress-body"><div className="progress-stats"><div><span>SCENARIOS COMPLETED</span><strong>{sessions.length}</strong></div><div><span>SAFER CHOICES</span><strong>{answered ? `${accuracy}%` : '—'}</strong></div><div><span>LAST PRACTICE</span><strong>{lastSession}</strong></div></div><div className="progress-history">{sessions.length ? <>{sessions.slice(0, 4).map((session) => <div className="history-row" key={session.completedAt}><span>{new Date(session.completedAt).toLocaleString()}</span><strong>{session.correct} / {session.total} safer choices</strong></div>)}</> : <p className="history-empty">Complete a scenario challenge to start a private training history on this device.</p>}</div></div><div className="progress-actions"><button className="text-action" onClick={() => void exportProgress('json')} disabled={!sessions.length}><Download size={14} /> Export JSON</button><button className="text-action" onClick={() => void exportProgress('csv')} disabled={!sessions.length}><Download size={14} /> Export CSV</button><button className="text-action clear-action" onClick={clearProgress} disabled={!sessions.length}><Trash2 size={14} /> Clear history</button><span>Only quiz summaries are saved. Pasted messages are never stored.</span></div></section>
     <div className="section-row"><div><div className="eyebrow">YOUR TOOLKIT</div><h2 className="subheading">Choose where to begin</h2></div><button className="text-action" onClick={() => onNavigate('learn')}>View all topics <ArrowRight size={14} /></button></div>
     <div className="module-grid">
       <ModuleCard language={language} index="01" icon={<Mail size={18} />} tone="cyan" title="Message inspector" description="Spot pressure tactics, suspicious links, and sender mismatches." meta="EMAIL · SMS" onClick={() => onNavigate('message')} />
@@ -329,33 +379,10 @@ function ModuleCard({ language, index, icon, tone, title, description, meta, onC
 function UrlScanner({ language, dictionary }: { language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
   const [value, setValue] = useState('')
   const [result, setResult] = useState<ReturnType<typeof analyzeUrl> | null>(null)
-  const [dnsState, setDnsState] = useState<'idle' | 'checking' | 'resolved' | 'missing' | 'error'>('idle')
-
-  const scan = async () => {
-    const analysis = analyzeUrl(value)
-    setResult(analysis)
-    setDnsState('idle')
-    if (!analysis.hostname || !analysis.normalizedUrl) return
-    setDnsState('checking')
-    const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), 5000)
-    try {
-      const response = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(analysis.hostname)}&type=A`, {
-        signal: controller.signal,
-        headers: { Accept: 'application/dns-json' },
-      })
-      if (!response.ok) throw new Error(`DNS service returned ${response.status}`)
-      const data: { Status?: number; Answer?: { type: number; data: string }[] } = await response.json()
-      setDnsState(data.Answer?.some((answer) => answer.type === 1) ? 'resolved' : 'missing')
-    } catch {
-      setDnsState('error')
-    } finally {
-      window.clearTimeout(timeout)
-    }
-  }
+  const scan = () => setResult(analyzeUrl(value))
   const listen = () => {
     const spoken = result
-      ? `URL risk estimate ${result.probability} percent. ${result.signals.map((signal) => signal.title + '. ' + signal.detail).join('. ')}`
+      ? `URL risk indicator score ${result.score} out of 100. ${result.signals.map((signal) => signal.title + '. ' + signal.detail).join('. ')}`
       : ''
     if (spoken && !speakInLanguage(spoken, language)) window.alert(dictionary.voiceUnavailable)
   }
@@ -365,86 +392,35 @@ function UrlScanner({ language, dictionary }: { language: LanguageCode; dictiona
     <div className="tool-panel url-scanner-panel">
       <div className="tool-panel-heading"><div className="tool-icon cyan-icon"><Link2 size={18} /></div><div><h2>Link analysis</h2><p>No page is opened and no API key is needed.</p></div><span className="local-tag"><span /> ON-DEVICE CLASSIFIER</span></div>
       <label className="field-label" htmlFor="url-input">WEB ADDRESS <span>HTTPS:// IS OPTIONAL</span></label>
-      <div className="url-input-row"><input id="url-input" value={value} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void scan() }} placeholder="https://example.com/account" autoComplete="url" inputMode="url" /><button className="button button-primary" disabled={!value.trim()} onClick={() => void scan()}><ScanLine size={15} />{dictionary.analyze}</button></div>
-      <p className="privacy-hint">Only the hostname is sent to Google Public DNS for its A-record lookup. The full URL stays in your browser. The DNS provider may process that hostname.</p>
+      <div className="url-input-row"><input id="url-input" value={value} maxLength={MAX_URL_LENGTH} onChange={(event) => { setValue(event.target.value); setResult(null) }} onKeyDown={(event) => { if (event.key === 'Enter') scan() }} placeholder="https://example.com/account" autoComplete="url" inputMode="url" /><button className="button button-primary" disabled={!value.trim()} onClick={scan}><ScanLine size={15} />{dictionary.analyze}</button></div>
+      <p className="privacy-hint">The address is analyzed only in this browser. The page is never fetched, opened, or sent to a reputation service.</p>
     </div>
-    {result && <div className="url-result tool-panel" aria-live="polite">
+    {result &&     <div className="url-result tool-panel" aria-live="polite">
+    {!result.normalizedUrl ? <div className="finding-item" role="alert"><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{result.signals[0]?.title ?? 'Invalid URL'}</strong><p>{result.signals[0]?.detail}</p></div></div> : <>
       <div className="result-topline"><span className="eyebrow">LOCAL HEURISTIC ESTIMATE</span><RiskBadge language={language} level={result.level} /></div>
-      <div className="score-block"><div className="score-number">{result.probability}<span>%</span></div><div className="score-copy"><strong>{result.level} risk indicators</strong><span>Pattern score, not a verdict or live reputation check</span></div><button className="text-action" onClick={listen}><Volume2 size={14} />{dictionary.listen}</button></div>
-      <div className="score-bar"><span className={`score-fill risk-fill-${result.level.toLowerCase()}`} style={{ width: `${Math.max(result.probability, 2)}%` }} /></div>
-      <div className="dns-result"><Globe2 size={15} /><strong>Public DNS A-record check:</strong><span>{dnsState === 'checking' ? 'Checking…' : dnsState === 'resolved' ? 'Hostname resolved' : dnsState === 'missing' ? 'No A record returned' : dnsState === 'error' ? 'Lookup unavailable; try again later' : 'Not checked'}</span></div>
+      <div className="score-block"><div className="score-number">{result.score}<span>/100</span></div><div className="score-copy"><strong>{result.level} risk indicators</strong><span>Pattern score, not a verdict or live reputation check</span></div><button className="text-action" onClick={listen}><Volume2 size={14} />{dictionary.listen}</button></div>
+      <div className="score-bar"><span className={`score-fill risk-fill-${result.level.toLowerCase()}`} style={{ width: `${Math.max(result.score, 2)}%` }} /></div>
       <div className="finding-list">{result.signals.filter((signal) => signal.weight > 0).length ? result.signals.filter((signal) => signal.weight > 0).map((signal) => <div className="finding-item" key={signal.id}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{signal.title}</strong><p>{signal.detail}</p></div></div>) : <div className="no-findings"><CheckCircle2 size={16} /><span>No configured URL patterns matched. This does not establish that the site is safe.</span></div>}</div>
+    </>}
     </div>}
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>A low score is not a safety guarantee.</strong> This tool does not fetch the page, inspect downloads, check a threat-intelligence database, or follow redirects. When unsure, visit the organization using its official app or a saved bookmark.</p></div>
   </></Localize>
 }
 
-function estimatePassword(password: string) {
-  const groups = [
-    /[a-z]/.test(password) ? 26 : 0,
-    /[A-Z]/.test(password) ? 26 : 0,
-    /\d/.test(password) ? 10 : 0,
-    /[^a-zA-Z0-9]/.test(password) ? 33 : 0,
-  ].reduce((sum, size) => sum + size, 0)
-  const frequencies = new Map<string, number>()
-  for (const character of password) frequencies.set(character, (frequencies.get(character) ?? 0) + 1)
-  const observedEntropy = [...frequencies.values()].reduce((total, count) => {
-    const probability = count / Math.max(password.length, 1)
-    return total - probability * Math.log2(probability)
-  }, 0)
-  const entropy = password.length ? Math.round(password.length * Math.log2(Math.max(groups, 1))) : 0
-  const lower = password.toLowerCase()
-  const signals: string[] = []
-  if (/^(?:123456|12345678|password|qwerty|admin|india@123|letmein)/i.test(password)) signals.push('Common password or predictable prefix')
-  if (/qwerty|asdf|zxcv|1qaz|zaq1/i.test(lower)) signals.push('Keyboard sequence')
-  if (/(?:19|20)\d{2}|(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}|\d{8}/.test(password)) signals.push('Possible date or year pattern')
-  if (/^(.)\1{3,}$/.test(password) || /(.)\1{3,}/.test(password)) signals.push('Repeated characters')
-  if (password.length < 12) signals.push('Shorter than 12 characters')
-  return { entropy: Math.max(0, entropy - signals.length * 8), shannon: observedEntropy, signals }
-}
-
 function PasswordAudit({ language, dictionary }: { language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
   const [password, setPassword] = useState('')
-  const [breachCount, setBreachCount] = useState<number | null>(null)
-  const [breachState, setBreachState] = useState<'idle' | 'checking' | 'done' | 'error'>('idle')
   const estimate = estimatePassword(password)
-  const crackSeconds = Math.pow(2, estimate.entropy) / 1e10
-  const crackTime = !password ? '—' : crackSeconds < 1 ? 'under a second' : crackSeconds < 86400 ? `${Math.round(crackSeconds / 3600)} hours` : crackSeconds < 31536000 ? `${Math.round(crackSeconds / 86400)} days` : `${Math.round(crackSeconds / 31536000)} years`
-
-  const checkBreach = async () => {
-    setBreachCount(null)
-    if (!password || !globalThis.crypto?.subtle) {
-      setBreachState('error')
-      return
-    }
-    setBreachState('checking')
-    try {
-      const bytes = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(password))
-      const hash = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase()
-      const prefix = hash.slice(0, 5)
-      const suffix = hash.slice(5)
-      const response = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`)
-      if (!response.ok) throw new Error(`Breach check returned ${response.status}`)
-      const lines = (await response.text()).split(/\r?\n/)
-      const match = lines.find((line) => line.slice(0, 35).toUpperCase() === suffix)
-      setBreachCount(match ? Number(match.slice(36)) || 0 : 0)
-      setBreachState('done')
-    } catch {
-      setBreachState('error')
-    }
-  }
+  const crackTime = password ? estimateCrackTime(estimate.entropy) : '—'
 
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="PASSWORD AUDIT / ZERO STORAGE" title={getSiteText(language, 'passwordTitle')} description={getSiteText(language, 'passwordDescription')} />
     <section className="tool-panel password-panel">
       <div className="tool-panel-heading"><div className="tool-icon cyan-icon"><KeyRound size={18} /></div><div><h2>{dictionary.password}</h2><p>{dictionary.passwordPrivacy}</p></div><span className="local-tag"><span /> 0 BYTES PLAINTEXT SENT</span></div>
       <label className="field-label" htmlFor="password-input">PASSWORD <span>INPUT IS NEVER SAVED</span></label>
-      <div className="url-input-row"><input id="password-input" type="password" autoComplete="new-password" value={password} onChange={(event) => { setPassword(event.target.value); setBreachState('idle'); setBreachCount(null) }} placeholder="Type a password to audit locally" /><button className="button button-primary" disabled={!password || breachState === 'checking'} onClick={() => void checkBreach()}>{breachState === 'checking' ? 'Checking…' : 'Check breach range'}</button><button className="button button-secondary" disabled={!password} onClick={() => { setPassword(''); setBreachState('idle'); setBreachCount(null) }}>Clear</button></div>
-      <div className="password-stats"><div><span>ESTIMATED ENTROPY</span><strong>{password ? `${estimate.entropy} bits` : '—'}</strong></div><div><span>THEORETICAL GUESS TIME</span><strong>{crackTime}</strong></div><div><span>BREACH RANGE LOOKUP</span><strong>{breachState === 'checking' ? 'Checking…' : breachState === 'done' ? breachCount ? `${breachCount.toLocaleString()} matches` : 'No match found' : breachState === 'error' ? 'Unavailable' : 'Not checked'}</strong></div></div>
-      <p className="privacy-hint">{localizeText(language, 'Observed Shannon entropy:')} {password ? `${estimate.shannon.toFixed(2)} ${localizeText(language, 'bits per character')}` : '—'}. {localizeText(language, 'Crack time assumes 10 billion guesses per second and is only a rough offline-attack illustration. A breach-range result is not proof that a password is safe. Have I Been Pwned receives a 5-character hash prefix and returns matching suffixes.')}</p>
+      <div className="url-input-row"><input id="password-input" type="password" maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Type a password to audit locally" /><button className="button button-secondary" disabled={!password} onClick={() => setPassword('')}>Clear</button></div>
+      <div className="password-stats"><div><span>ESTIMATED ENTROPY</span><strong>{password ? `${estimate.entropy} bits` : '—'}</strong></div><div><span>THEORETICAL GUESS TIME</span><strong>{crackTime}</strong></div><div><span>BREACH DATA</span><strong>Not queried</strong></div></div>
+      <p className="privacy-hint">{localizeText(language, 'Observed Shannon entropy:')} {password ? `${estimate.shannon.toFixed(2)} ${localizeText(language, 'bits per character')}` : '—'}. {localizeText(language, 'Crack time assumes 10 billion guesses per second and is only a rough offline-attack illustration.')}</p>
       {estimate.signals.length > 0 && <div className="finding-list">{estimate.signals.map((signal) => <div className="finding-item" key={signal}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{signal}</strong><p>Consider a long, unique passphrase stored in a reputable password manager.</p></div></div>)}</div>}
-      {breachState === 'done' && breachCount !== null && <div className={`breach-result ${breachCount ? 'breach-found' : ''}`} role="status">{breachCount ? `This password appeared ${breachCount.toLocaleString()} times in known breach data. Change it anywhere you reused it.` : 'No matching hash suffix appeared in this response. This does not prove the password has never been exposed.'}</div>}
-      {breachState === 'error' && <div className="breach-result breach-found" role="status">The breach lookup could not be completed. Your password was not sent; check your connection and try again.</div>}
     </section>
   </></Localize>
 }
@@ -459,23 +435,22 @@ function Learn({ language, openLesson, setOpenLesson, onNavigate }: { language: 
     <SectionHeading language={language} eyebrow="AWARENESS HUB / FIELD GUIDE" title={getSiteText(language, 'learnTitle')} description={getSiteText(language, 'learnDescription')} />
     <div className="learn-intro"><div className="learn-intro-icon"><BookOpen size={19} /></div><div><strong>Three common entry points</strong><p>Each guide breaks down the tactic, the signal to notice, and what you can do next.</p></div><span className="learn-read-time">3 GUIDES <span>·</span> 5 MIN READ</span></div>
     <div className="lesson-list">{lessons.map((lesson) => <article className={`lesson-card lesson-${lesson.tone}`} key={lesson.id}>
-      <div className="lesson-main"><div className="lesson-icon">{lesson.icon}</div><div className="lesson-content"><div className="lesson-number">FIELD NOTE {lesson.number}</div><h2>{lesson.title}</h2><p>{lesson.summary}</p><div className="lesson-tags">{lesson.tags.map((tag) => <span key={tag}>{tag}</span>)}</div></div><button className="icon-button lesson-toggle" onClick={() => setOpenLesson(openLesson === lesson.id ? null : lesson.id)} aria-label={openLesson === lesson.id ? 'Collapse guide' : 'Expand guide'}>{openLesson === lesson.id ? <X size={17} /> : <ChevronDown size={17} />}</button></div>
-      {openLesson === lesson.id && <div className="lesson-detail"><div className="lesson-detail-label">WHAT TO NOTICE</div><ol>{lesson.points.map((point, index) => <li key={point}><span>{String(index + 1).padStart(2, '0')}</span><p>{point}</p></li>)}</ol><button className="text-action" onClick={() => onNavigate(lesson.id === 'phishing' ? 'message' : lesson.id === 'calls' ? 'call' : 'apps')}>Practice this skill <ArrowRight size={14} /></button></div>}
+      <div className="lesson-main"><div className="lesson-icon">{lesson.icon}</div><div className="lesson-content"><div className="lesson-number">FIELD NOTE {lesson.number}</div><h2>{lesson.title}</h2><p>{lesson.summary}</p><div className="lesson-tags">{lesson.tags.map((tag) => <span key={tag}>{tag}</span>)}</div></div><button className="icon-button lesson-toggle" aria-expanded={openLesson === lesson.id} aria-controls={`lesson-detail-${lesson.id}`} onClick={() => setOpenLesson(openLesson === lesson.id ? null : lesson.id)} aria-label={openLesson === lesson.id ? 'Collapse guide' : 'Expand guide'}>{openLesson === lesson.id ? <X size={17} /> : <ChevronDown size={17} />}</button></div>
+      {openLesson === lesson.id && <div id={`lesson-detail-${lesson.id}`} className="lesson-detail"><div className="lesson-detail-label">WHAT TO NOTICE</div><ol>{lesson.points.map((point, index) => <li key={point}><span>{String(index + 1).padStart(2, '0')}</span><p>{point}</p></li>)}</ol><button className="text-action" onClick={() => onNavigate(lesson.id === 'phishing' ? 'message' : lesson.id === 'calls' ? 'call' : 'apps')}>Practice this skill <ArrowRight size={14} /></button></div>}
     </article>)}</div>
     <div className="learn-disclaimer"><ShieldCheck size={15} /><span>For a real incident, contact your organization’s security team or local authorities through independently verified channels.</span></div>
   </></Localize>
 }
 
-function MessageInspector({ message, setMessage, analysis, scanning, runAnalysis, loadExample, language, dictionary }: { message: string; setMessage: (value: string) => void; analysis: MessageAnalysis | null; scanning: boolean; runAnalysis: () => void; loadExample: () => void; language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
+function MessageInspector({ message, setMessage, analysis, analysisError, runAnalysis, loadExample, language, dictionary }: { message: string; setMessage: (value: string) => void; analysis: MessageAnalysis | null; analysisError: string | null; runAnalysis: () => void; loadExample: () => void; language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="INSPECTOR / MESSAGE TRIAGE" title={getSiteText(language, 'messageTitle')} description={getSiteText(language, 'messageDescription')} />
     <div className="inspector-layout"><section className="tool-panel message-panel"><div className="tool-panel-heading"><div className="tool-icon cyan-icon"><Mail size={18} /></div><div><h2>Message inspector</h2><p>Paste the message text or email headers below.</p></div><span className="local-tag"><span /> LOCAL ONLY</span></div>
-      <label className="field-label" htmlFor="message-input">MESSAGE CONTENT <span>TEXT STAYS IN YOUR BROWSER</span></label><textarea id="message-input" value={message} onChange={(event) => setMessage(event.target.value)} placeholder={'Paste a suspicious email, SMS, or email header…\n\nTip: include the From: line and any URLs for a more useful check.'} />
-      <div className="input-footer"><span>{message.length} CHARACTERS <span className="footer-separator">·</span> NO FILES OR LINKS OPENED</span><button className="text-action" onClick={loadExample}><Copy size={13} /> Load safe example</button></div>
-      <button className="button button-primary analyze-button" onClick={runAnalysis} disabled={!message.trim() || scanning}>{scanning ? <><span className="button-spinner" /> Checking locally…</> : <><ScanLine size={16} /> Analyze message <ArrowRight size={14} /></>}</button>
-      {scanning && <div className="scan-track"><span /></div>}
+      <label className="field-label" htmlFor="message-input">MESSAGE CONTENT <span>TEXT STAYS IN YOUR BROWSER</span></label><textarea id="message-input" value={message} maxLength={MAX_MESSAGE_LENGTH} onChange={(event) => setMessage(event.target.value)} placeholder={'Paste a suspicious email, SMS, or email header…\n\nTip: include the From: line and any URLs for a more useful check.'} />
+      <div className="input-footer"><span>{message.length} CHARACTERS <span className="footer-separator">·</span> NO FILES OR LINKS OPENED</span><button className="text-action" onClick={loadExample}><Copy size={13} /> Load demo</button></div>
+      <button className="button button-primary analyze-button" onClick={runAnalysis} disabled={!message.trim()}><ScanLine size={16} /> Analyze message <ArrowRight size={14} /></button>
     </section>
-    <section className={`result-panel ${analysis ? 'has-result' : ''}`} aria-live="polite">{analysis ? <AnalysisResult analysis={analysis} language={language} dictionary={dictionary} /> : <div className="empty-result"><div className="empty-radar"><Radar size={32} strokeWidth={1.2} /></div><span className="eyebrow">AWAITING INPUT</span><h2>Your analysis<br />will appear here.</h2><p>We check the text for pressure tactics, suspicious URLs, and sender mismatches.</p><div className="result-foot"><LockKeyhole size={13} /> No external sandbox used</div></div>}</section></div>
+    <section className={`result-panel ${analysis ? 'has-result' : ''}`} aria-live="polite">{analysisError ? <div className="inline-error" role="alert">{analysisError}</div> : analysis ? <AnalysisResult analysis={analysis} language={language} dictionary={dictionary} /> : <div className="empty-result"><div className="empty-radar"><Radar size={32} strokeWidth={1.2} /></div><span className="eyebrow">AWAITING INPUT</span><h2>Your analysis<br />will appear here.</h2><p>We check the text for pressure tactics, suspicious URLs, and sender mismatches.</p><div className="result-foot"><LockKeyhole size={13} /> No external sandbox used</div></div>}</section></div>
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>A clean result does not mean a message is safe.</strong> This educational tool checks a small set of text patterns and cannot verify senders, links, or attachments.</p></div>
   </></Localize>
 }
@@ -483,7 +458,6 @@ function MessageInspector({ message, setMessage, analysis, scanning, runAnalysis
 function AnalysisResult({ analysis, language, dictionary }: { analysis: MessageAnalysis; language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
   const spoken = `${analysis.level} risk indicators found. ${analysis.findings.map((finding) => `${finding.title}. ${finding.detail}`).join('. ')}. ${analysis.recommendation}`
   return <Localize language={language}><div className="analysis-result"><div className="result-topline"><span className="eyebrow">LOCAL HEURISTIC RESULT</span><RiskBadge language={language} level={analysis.level} /></div><div className="score-block"><div className="score-number">{analysis.score}<span>/100</span></div><div className="score-copy"><strong>{analysis.level === 'Low' ? 'Few signals found' : `${analysis.level} risk signals found`}</strong><span>Rule-based indicator, not a verdict</span></div></div><div className="score-bar"><span className={`score-fill risk-fill-${analysis.level.toLowerCase()}`} style={{ width: `${Math.max(analysis.score, 2)}%` }} /></div><div className="findings-heading"><strong>Signals detected</strong><span>{analysis.findings.length} {analysis.findings.length === 1 ? 'FINDING' : 'FINDINGS'}</span></div>
-    <div className="confidence-line">Pattern-match confidence indicator: {analysis.confidence}%</div>
     {analysis.findings.length ? <div className="finding-list">{analysis.findings.map((finding) => <div className="finding-item" key={finding.title}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{finding.title}</strong><p>{finding.detail}</p></div><span className="finding-points">+{finding.points}</span></div>)}</div> : <div className="no-findings"><CheckCircle2 size={16} /><span>No configured red flags matched this text.</span></div>}
     <div className="recommendation"><div className="recommendation-title"><ShieldCheck size={15} /> SAFER NEXT STEP</div><p>{analysis.recommendation}</p></div>
     <button className="text-action" onClick={() => { if (!speakInLanguage(spoken, language)) window.alert(dictionary.voiceUnavailable) }}><Volume2 size={14} />{dictionary.listen}</button>
@@ -506,9 +480,9 @@ function CallTriage({ language, selectedClaims, toggleClaim }: { language: Langu
   const elevated = score >= 51
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="TRIAGE / CALL & VIDEO SCAMS" title={getSiteText(language, 'callTitle')} description={getSiteText(language, 'callDescription')} />
-    <div className="call-layout"><section className="tool-panel call-panel"><div className="tool-panel-heading"><div className="tool-icon rose-icon"><Activity size={18} /></div><div><h2>What did they claim?</h2><p>Select all statements that match the call.</p></div><span className="scenario-id">SCENARIO 03</span></div>
-      <div className="claim-list">{claims.map((claim) => <button key={claim.id} className={`claim-option ${selectedClaims.includes(claim.id) ? 'selected' : ''}`} onClick={() => toggleClaim(claim.id)}><span className="custom-check">{selectedClaims.includes(claim.id) && <Check size={13} />}</span><span className="claim-copy"><strong>{claim.label}</strong><small>{claim.detail}</small></span><ChevronRight size={15} /></button>)}</div>
-      <label className="field-label transcript-label" htmlFor="call-transcript">TRANSCRIPT PATTERN MATCHER <span>OPTIONAL · LOCAL ONLY</span></label><textarea id="call-transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder="Enter a few words you heard, such as a demand to transfer money or share an OTP." />
+    <div className="call-layout"><section className="tool-panel call-panel">    <div className="tool-panel-heading"><div className="tool-icon rose-icon"><Activity size={18} /></div><div><h2>What did they claim?</h2><p>Select all statements that match the call.</p></div><span className="scenario-id">LOCAL TRIAGE</span></div>
+    <div className="claim-list">{claims.map((claim) => <button key={claim.id} type="button" aria-pressed={selectedClaims.includes(claim.id)} className={`claim-option ${selectedClaims.includes(claim.id) ? 'selected' : ''}`} onClick={() => toggleClaim(claim.id)}><span className="custom-check">{selectedClaims.includes(claim.id) && <Check size={13} />}</span><span className="claim-copy"><strong>{claim.label}</strong><small>{claim.detail}</small></span><ChevronRight size={15} /></button>)}</div>
+    <label className="field-label transcript-label" htmlFor="call-transcript">TRANSCRIPT PATTERN MATCHER <span>OPTIONAL · LOCAL ONLY</span></label><textarea id="call-transcript" maxLength={5000} value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder="Enter a few words you heard, such as a demand to transfer money or share an OTP." />
       {detected.length > 0 && <p className="privacy-hint">Matched transcript patterns: {detected.join(', ')}.</p>}
       <div className="call-script"><div className="script-label"><span className="script-pulse" /> ON-DEVICE CALL RISK SIGNALS</div><p>Risk is based on selected tactics and text patterns. Audio is not captured, recorded, or analyzed.</p><span className="script-time">{activeSignals.length} SIGNALS <span>·</span> NO AUDIO ACCESS</span></div>
     </section><section className="call-result">    <div className="call-verdict"><div className="verdict-icon"><ShieldAlert size={21} /></div><div><span className="eyebrow">{localizeText(language, 'TRIAGE ASSESSMENT')} · {score}/100</span><h2>{elevated ? 'Treat this as suspicious.' : 'Pause and verify independently.'}</h2></div></div><RiskBadge language={language} level={level} /><p className="verdict-copy">{elevated ? 'These claims match common coercion tactics. No legitimate official should demand a secret transfer or prevent you from ending a call.' : 'A caller’s identity is not proven by caller ID, video, or an official-sounding script. Take time to verify before acting.'}</p>
@@ -523,10 +497,10 @@ function PermissionAudit({ language, permissions, togglePermission, summary }: {
   const [appName, setAppName] = useState('')
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="APP AUDIT / PERMISSION CHECKER" title={getSiteText(language, 'permissionsTitle')} description={getSiteText(language, 'permissionsDescription')} />
-    <div className="permission-layout"><section className="tool-panel permission-panel"><div className="tool-panel-heading"><div className="tool-icon amber-icon"><Smartphone size={18} /></div><div><h2>Permission profile</h2><label className="app-name-field">App name<input value={appName} onChange={(event) => setAppName(event.target.value)} placeholder="Optional" /></label></div><span className="scenario-id">USER PROFILE</span></div><div className="permission-warning"><AlertTriangle size={16} /><span>Compare each requested permission with the app’s actual purpose. This checklist does not read device permissions.</span></div>
+    <div className="permission-layout"><section className="tool-panel permission-panel"><div className="tool-panel-heading"><div className="tool-icon amber-icon"><Smartphone size={18} /></div><div><h2>Permission profile</h2><label className="app-name-field">App name<input maxLength={120} value={appName} onChange={(event) => setAppName(event.target.value)} placeholder="Optional" /></label></div><span className="scenario-id">USER PROFILE</span></div><div className="permission-warning"><AlertTriangle size={16} /><span>Compare each requested permission with the app’s actual purpose. This checklist does not read device permissions.</span></div>
       <div className="permission-list">{appPermissions.map((permission) => <label key={permission.id} className={`permission-row ${permissions.includes(permission.id) ? 'permission-selected' : ''}`}><span className={`permission-symbol permission-${permission.id}`}>{permission.id === 'accessibility' ? <ScanLine size={16} /> : permission.id === 'sms' ? <Mail size={16} /> : permission.id === 'contacts' ? <Activity size={16} /> : permission.id === 'install' ? <ArrowDownRight size={16} /> : permission.id === 'camera' ? <Fingerprint size={16} /> : permission.id === 'location' ? <Globe2 size={16} /> : permission.id === 'overlay' ? <Layers size={16} /> : <Activity size={16} />}</span><span className="permission-copy"><strong>{permission.label}</strong><small>{permission.purpose}</small></span><input type="checkbox" checked={permissions.includes(permission.id)} onChange={() => togglePermission(permission.id)} /><span className="toggle-track" /></label>)}</div>
       <div className="permission-foot"><span><LockKeyhole size={13} /> USER-DEFINED PROFILE · NO DEVICE ACCESS</span><button className="text-action" onClick={() => { for (const id of permissions) togglePermission(id) }}><RotateCcw size={13} /> Clear selection</button></div>
-    </section><section className="permission-result"><div className="permission-score-head"><div><span className="eyebrow">COMBINATION RISK</span><h2>{summary.level} concern</h2></div><RiskBadge language={language} level={summary.level} /></div><div className="permission-score"><span>{summary.score}</span><span>/100</span><div className="score-bar"><span className={`score-fill risk-fill-${summary.level.toLowerCase()}`} style={{ width: `${Math.max(summary.score, 2)}%` }} /></div></div><div className="matrix-heading"><strong>Risk signals in this profile</strong><span>{permissions.length} ACTIVE</span></div>
+    </section><section className="permission-result"><div className="permission-score-head"><div><span className="eyebrow">COMBINATION RISK</span><h2>{summary.level} concern</h2>{appName.trim() && <p>Assessment for {appName.trim()}</p>}</div><RiskBadge language={language} level={summary.level} /></div><div className="permission-score"><span>{summary.score}</span><span>/100</span><div className="score-bar"><span className={`score-fill risk-fill-${summary.level.toLowerCase()}`} style={{ width: `${Math.max(summary.score, 2)}%` }} /></div></div><div className="matrix-heading"><strong>Risk signals in this profile</strong><span>{permissions.length} ACTIVE</span></div>
       <div className="matrix-list">{permissions.length === 0 ? <div className="matrix-empty"><CheckCircle2 size={16} /> No permissions selected.</div> : appPermissions.filter((item) => permissions.includes(item.id)).map((permission) => <div className="matrix-row" key={permission.id}><span className="matrix-risk-dot" /><div><strong>{permission.label}</strong><p>{permission.purpose}</p></div></div>)}</div>
       {summary.hasSensitivePair && <div className="combo-alert"><TriangleAlert size={15} /><p><strong>High-risk combination:</strong> Accessibility plus SMS or notification access can expose codes and automate actions.</p></div>}
       {summary.hasInstallChain && <div className="combo-alert"><TriangleAlert size={15} /><p><strong>Install chain detected:</strong> Unknown-app installation plus Accessibility can enable additional software and hands-free control.</p></div>}
@@ -538,9 +512,7 @@ function PermissionAudit({ language, permissions, togglePermission, summary }: {
 }
 
 function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
-  const [checked, setChecked] = useState<boolean[]>(() => {
-    try { return JSON.parse(localStorage.getItem('bhashashield.emergency-checklist.v1') ?? '[]') as boolean[] } catch { return [] }
-  })
+  const [checked, setChecked] = useState<boolean[]>([])
   const [incident, setIncident] = useState({ bank: '', transaction: '', amount: '', time: '', contact: '' })
   const [copied, setCopied] = useState(false)
   const steps = [
@@ -577,14 +549,11 @@ function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dic
     'Change compromised passwords from a clean device; revoke unknown sessions and app access.',
     'Keep screenshots, message headers, phone numbers, URLs, and transaction records for the report.',
   ]
-  const toggleChecklist = (index: number) => {
-    setChecked((previous) => {
-      const next = [...previous]
-      next[index] = !next[index]
-      try { localStorage.setItem('bhashashield.emergency-checklist.v1', JSON.stringify(next)) } catch { /* Storage is optional on this device. */ }
-      return next
-    })
-  }
+  const toggleChecklist = (index: number) => setChecked((previous) => {
+    const next = [...previous]
+    next[index] = !next[index]
+    return next
+  })
   const report = [
     localizeText(language, 'Cyber financial fraud incident report'),
     `${localizeText(language, 'Bank:')} ${incident.bank || localizeText(language, '[Bank name]')}`,
@@ -652,11 +621,11 @@ function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dic
       <div className="tool-panel-heading"><div className="tool-icon rose-icon"><ClipboardCheck size={18} /></div><div><h2>Golden-hour checklist</h2><p>Progress is stored only in this browser on this device.</p></div></div>
       {checklist.map((item, index) => <label className="checklist-item" key={item}><input type="checkbox" checked={checked[index] ?? false} onChange={() => toggleChecklist(index)} /><span>{item}</span></label>)}
       <div className="report-builder"><h3>Incident report builder</h3><div className="report-fields">
-        <label>Bank<input value={incident.bank} onChange={(event) => setIncident({ ...incident, bank: event.target.value })} /></label>
-        <label>UTR / Transaction ID<input value={incident.transaction} onChange={(event) => setIncident({ ...incident, transaction: event.target.value })} /></label>
-        <label>Amount<input value={incident.amount} onChange={(event) => setIncident({ ...incident, amount: event.target.value })} /></label>
+        <label>Bank<input maxLength={120} value={incident.bank} onChange={(event) => setIncident({ ...incident, bank: event.target.value })} /></label>
+        <label>UTR / Transaction ID<input maxLength={200} value={incident.transaction} onChange={(event) => setIncident({ ...incident, transaction: event.target.value })} /></label>
+        <label>Amount<input maxLength={40} value={incident.amount} onChange={(event) => setIncident({ ...incident, amount: event.target.value })} /></label>
         <label>Date and time<input type="datetime-local" value={incident.time} onChange={(event) => setIncident({ ...incident, time: event.target.value })} /></label>
-        <label className="report-wide">Scammer UPI / phone / URL<input value={incident.contact} onChange={(event) => setIncident({ ...incident, contact: event.target.value })} /></label>
+        <label className="report-wide">Scammer UPI / phone / URL<input maxLength={2048} value={incident.contact} onChange={(event) => setIncident({ ...incident, contact: event.target.value })} /></label>
       </div><pre className="report-preview">{report}</pre><button className="button button-primary" onClick={() => void copyReport()}><Copy size={14} />{copied ? 'Copied' : 'Copy incident report'}</button><p className="privacy-hint">Report details are not sent or saved by this page. Paste them only into official reporting channels.</p></div>
     </section>
     <div className="inspector-note">

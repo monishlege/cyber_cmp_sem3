@@ -20,7 +20,7 @@ export const languages: Language[] = [
   { code: 'gu', name: 'Gujarati', nativeName: 'ગુજરાતી', tag: 'gu-IN', dir: 'ltr' },
   { code: 'hi', name: 'Hindi', nativeName: 'हिन्दी', tag: 'hi-IN', dir: 'ltr' },
   { code: 'kn', name: 'Kannada', nativeName: 'ಕನ್ನಡ', tag: 'kn-IN', dir: 'ltr' },
-  { code: 'ks', name: 'Kashmiri', nativeName: 'कॉशुर', tag: 'ks-IN', dir: 'rtl' },
+  { code: 'ks', name: 'Kashmiri', nativeName: 'کٲشُر', tag: 'ks-IN', dir: 'rtl' },
   { code: 'kok', name: 'Konkani', nativeName: 'कोंकणी', tag: 'kok-IN', dir: 'ltr' },
   { code: 'mai', name: 'Maithili', nativeName: 'मैथिली', tag: 'mai-IN', dir: 'ltr' },
   { code: 'ml', name: 'Malayalam', nativeName: 'മലയാളം', tag: 'ml-IN', dir: 'ltr' },

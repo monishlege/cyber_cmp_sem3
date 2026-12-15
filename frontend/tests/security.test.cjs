@@ -18,12 +18,14 @@ require.extensions['.tsx'] = (module, filename) => {
   module._compile(output, filename)
 }
 
-const { analyzeUrl } = require('../src/lib/url-analyzer.ts')
-const { analyzeMessage, permissionRisk } = require('../src/lib/security.ts')
+const { analyzeUrl, MAX_URL_LENGTH } = require('../src/lib/url-analyzer.ts')
+const { analyzeMessage, MAX_MESSAGE_LENGTH, permissionRisk } = require('../src/lib/security.ts')
+const { estimateCrackTime, estimatePassword, MAX_PASSWORD_LENGTH } = require('../src/lib/password-analyzer.ts')
+const { clearLocalProfile, exportLocalProfile, exportTrainingCsv, readLocalProfile, writeLocalProfile } = require('../src/lib/storage.ts')
 const { localizeText } = require('../src/i18n/localize.tsx')
 const { languages } = require('../src/i18n/languages.ts')
 const { getDictionary } = require('../src/i18n/dictionaries/index.ts')
-const { getSiteText, siteTextKeys } = require('../src/i18n/site-text.ts')
+const { allSiteTextKeys, getSiteText } = require('../src/i18n/site-text.ts')
 
 test('ordinary HTTPS host does not receive high-risk indicators', () => {
   const result = analyzeUrl('https://accounts.google.com')
@@ -37,7 +39,7 @@ test('brand look-alike, suspicious suffix, and phishing path are explained', () 
   assert.ok(signalIds.includes('brand-typo'))
   assert.ok(signalIds.includes('tld'))
   assert.ok(signalIds.includes('path-token'))
-  assert.ok(result.probability >= 60)
+  assert.ok(result.score >= 60)
 })
 
 test('known official brand domains are not treated as look-alikes', () => {
@@ -71,11 +73,36 @@ test('mixed-script hostnames and percent-encoded lure paths are detected', () =>
   }
 })
 
+test('malformed and oversized URLs return bounded invalid-input results', () => {
+  const malformed = analyzeUrl('https://')
+  assert.equal(malformed.normalizedUrl, null)
+  assert.equal(malformed.signals[0].id, 'invalid')
+
+  const oversized = analyzeUrl(`https://${'a'.repeat(MAX_URL_LENGTH)}`)
+  assert.equal(oversized.normalizedUrl, null)
+  assert.equal(oversized.input.length, MAX_URL_LENGTH)
+  assert.match(oversized.signals[0].detail, new RegExp(String(MAX_URL_LENGTH)))
+})
+
 test('message analysis matches Hinglish scam terms and analyzes extracted links', () => {
   const result = analyzeMessage('KYC band, khata block. OTP bhejo: https://sbi-login.xyz/kyc-update')
   assert.ok(result.score >= 51)
   assert.equal(result.urls.length, 1)
   assert.ok(result.findings.some((finding) => finding.title === 'Suspicious URL indicators'))
+})
+
+test('empty messages are handled and oversized messages fail explicitly', () => {
+  assert.equal(analyzeMessage('  ').score, 0)
+  assert.throws(() => analyzeMessage('x'.repeat(MAX_MESSAGE_LENGTH + 1)), RangeError)
+})
+
+test('password analysis bounds input and crack-time output', () => {
+  const estimate = estimatePassword('correct horse battery staple')
+  assert.ok(Number.isFinite(estimate.entropy))
+  assert.ok(Number.isFinite(estimate.shannon))
+  assert.equal(estimatePassword('').entropy, 0)
+  assert.throws(() => estimatePassword('x'.repeat(MAX_PASSWORD_LENGTH + 1)), RangeError)
+  assert.equal(/Infinity|NaN/.test(estimateCrackTime(1023)), false)
 })
 
 test('toxic permission combinations raise independent risk flags', () => {
@@ -84,6 +111,45 @@ test('toxic permission combinations raise independent risk flags', () => {
   assert.equal(smsAccessibility.hasSensitivePair, true)
   assert.equal(sideloadOverlay.hasOverlayChain, true)
   assert.ok(sideloadOverlay.score > 0)
+  assert.deepEqual(permissionRisk(['sms', 'accessibility', 'sms']), permissionRisk(['sms', 'accessibility']))
+})
+
+test('training storage and exports keep only validated anonymized summary fields', () => {
+  const saved = new Map()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => saved.set(key, value),
+      removeItem: (key) => saved.delete(key),
+    },
+  })
+
+  const session = {
+    completedAt: '2025-01-02T03:04:05.000Z',
+    correct: 4,
+    total: 6,
+    message: 'private message text',
+  }
+  assert.equal(writeLocalProfile({ sessions: [session] }), true)
+  assert.deepEqual(JSON.parse(saved.values().next().value).sessions, [{
+    completedAt: session.completedAt,
+    correct: 4,
+    total: 6,
+  }])
+  assert.deepEqual(readLocalProfile().sessions[0], {
+    completedAt: session.completedAt,
+    correct: 4,
+    total: 6,
+  })
+  assert.deepEqual(exportLocalProfile({ sessions: [session] }).trainingSessions[0], {
+    completedAt: session.completedAt,
+    correct: 4,
+    total: 6,
+  })
+  assert.equal(exportTrainingCsv({ sessions: [session] }).split('\r\n')[1], '"2025-01-02T03:04:05.000Z","4","6","67"')
+  assert.equal(clearLocalProfile(), true)
+  assert.deepEqual(readLocalProfile().sessions, [])
 })
 
 test('language selector and dictionaries cover English plus all scheduled languages', () => {
@@ -92,7 +158,7 @@ test('language selector and dictionaries cover English plus all scheduled langua
     const dictionary = getDictionary(language.code)
     assert.ok(dictionary.listen)
     assert.ok(dictionary.passwordPrivacy)
-    for (const key of siteTextKeys) assert.ok(getSiteText(language.code, key).length > 0)
+    for (const key of allSiteTextKeys) assert.ok(getSiteText(language.code, key).length > 0)
   }
   assert.equal(languages.find((language) => language.code === 'ur').dir, 'rtl')
   assert.equal(languages.find((language) => language.code === 'ks').dir, 'rtl')

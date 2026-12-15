@@ -18,7 +18,7 @@ const english: Dictionary = {
   stopListening: 'Stop listening',
   voiceUnavailable: 'This device does not have a voice for the selected language.',
   password: 'Password audit',
-  passwordPrivacy: 'Your password stays on this device. Only a short hash prefix is sent for the optional breach check.',
+  passwordPrivacy: 'Your password and analysis stay on this device. No network lookup is performed.',
   urlScanner: 'URL scanner',
   analyze: 'Analyze',
   emergency: 'Emergency help',

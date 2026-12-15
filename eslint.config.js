@@ -17,7 +17,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['frontend/vite.config.ts', 'frontend/postcss.config.js', 'frontend/tailwind.config.js', 'backend/**/*.ts', 'api/**/*.ts', 'frontend/tests/**/*.cjs'],
+    files: ['frontend/vite.config.ts', 'frontend/postcss.config.js', 'api/**/*.ts', 'frontend/tests/**/*.cjs'],
     languageOptions: { globals: globals.node },
   },
   {

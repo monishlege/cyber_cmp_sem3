@@ -11,11 +11,12 @@ export type Finding = {
 export type MessageAnalysis = {
   score: number
   level: RiskLevel
-  confidence: number
   findings: Finding[]
   urls: ReturnType<typeof analyzeUrl>[]
   recommendation: string
 }
+
+export const MAX_MESSAGE_LENGTH = 20000
 
 export function riskLevel(score: number): RiskLevel {
   if (score >= 76) return 'Critical'
@@ -25,11 +26,14 @@ export function riskLevel(score: number): RiskLevel {
 }
 
 export function analyzeMessage(input: string): MessageAnalysis {
+  if (input.length > MAX_MESSAGE_LENGTH) {
+    throw new RangeError(`Message input exceeds the ${MAX_MESSAGE_LENGTH}-character limit.`)
+  }
   const text = input.trim()
   const lower = text.toLowerCase()
   const findings: Finding[] = []
   const urls = extractUrls(text).map(analyzeUrl)
-  if (!text) return { score: 0, level: 'Low', confidence: 0, findings, urls, recommendation: 'Add a message to begin a local analysis.' }
+  if (!text) return { score: 0, level: 'Low', findings, urls, recommendation: 'Add a message to begin a local analysis.' }
 
   const urgency = [
     'immediately', 'arrest warrant', 'account suspended', 'final notice', 'act now', 'within 24 hours', 'urgent action',
@@ -62,7 +66,7 @@ export function analyzeMessage(input: string): MessageAnalysis {
   const matchedPayment = paymentTerms.filter((term) => lower.includes(term))
   if (matchedPayment.length) findings.push({ title: 'Unusual or hard-to-reverse payment request', detail: `Matched wording: ${matchedPayment.map((term) => `“${term}”`).join(', ')}. Do not transfer funds based on an unsolicited demand.`, points: 20 })
 
-  const riskyUrls = urls.filter((url) => url.probability >= 35)
+  const riskyUrls = urls.filter((url) => url.score >= 35)
   if (riskyUrls.length) findings.push({ title: 'Suspicious URL indicators', detail: `${riskyUrls.length} of ${urls.length} extracted link${urls.length === 1 ? '' : 's'} matched URL risk patterns. Do not open unexpected links.`, points: Math.min(30, 12 + riskyUrls.length * 6) })
   else if (urls.length) findings.push({ title: 'Link needs independent review', detail: `${urls.length} link${urls.length === 1 ? '' : 's'} found. Check the exact domain before opening; HTTPS alone does not prove legitimacy.`, points: 10 })
 
@@ -73,7 +77,7 @@ export function analyzeMessage(input: string): MessageAnalysis {
     : score >= 26
       ? 'Pause before acting. Independently verify the sender and destination using a known official contact.'
       : 'No strong rule matches found. This is not proof of safety; verify unexpected requests independently.'
-  return { score, level, confidence: Math.min(98, 50 + findings.length * 9), findings, urls, recommendation }
+  return { score, level, findings, urls, recommendation }
 }
 
 export type Permission = { id: string; label: string; purpose: string; risk: number }
@@ -90,10 +94,11 @@ export const appPermissions: Permission[] = [
 ]
 
 export function permissionRisk(selected: string[]) {
-  let score = Math.min(100, selected.reduce((total, id) => total + (appPermissions.find((permission) => permission.id === id)?.risk ?? 0), 0))
-  const hasSensitivePair = selected.includes('accessibility') && (selected.includes('sms') || selected.includes('notifications'))
-  const hasInstallChain = selected.includes('install') && selected.includes('accessibility')
-  const hasOverlayChain = selected.includes('install') && selected.includes('overlay')
+  const uniqueSelected = [...new Set(selected)]
+  let score = Math.min(100, uniqueSelected.reduce((total, id) => total + (appPermissions.find((permission) => permission.id === id)?.risk ?? 0), 0))
+  const hasSensitivePair = uniqueSelected.includes('accessibility') && (uniqueSelected.includes('sms') || uniqueSelected.includes('notifications'))
+  const hasInstallChain = uniqueSelected.includes('install') && uniqueSelected.includes('accessibility')
+  const hasOverlayChain = uniqueSelected.includes('install') && uniqueSelected.includes('overlay')
   if (hasSensitivePair) score = Math.min(100, score + 20)
   if (hasInstallChain) score = Math.min(100, score + 15)
   if (hasOverlayChain) score = Math.min(100, score + 15)
