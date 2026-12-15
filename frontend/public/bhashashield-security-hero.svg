@@ -1,21 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 390" fill="none">
   <defs>
-    <linearGradient id="glass" x1="89" x2="450" y1="42" y2="324" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#1b2b47" stop-opacity=".96"/>
-      <stop offset="1" stop-color="#101827" stop-opacity=".92"/>
+    <linearGradient id="silver" x1="120" x2="412" y1="53" y2="317" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fcf7ee"/>
+      <stop offset="1" stop-color="#d8cbb8"/>
     </linearGradient>
-    <linearGradient id="phone" x1="378" x2="487" y1="112" y2="324" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#293b5c"/>
-      <stop offset="1" stop-color="#101827"/>
+    <linearGradient id="screen" x1="170" x2="345" y1="153" y2="267" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f4ecdf"/>
+      <stop offset="1" stop-color="#eadcc7"/>
     </linearGradient>
-    <linearGradient id="accent" x1="158" x2="340" y1="125" y2="244" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#a9c5ff"/>
-      <stop offset="1" stop-color="#6e91e5"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 196 -224 0 302 187)" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#5a82e8" stop-opacity=".2"/>
-      <stop offset="1" stop-color="#5a82e8" stop-opacity="0"/>
-    </radialGradient>
     <filter id="shadow" width="1.5" height="1.55" x="-.25" y="-.2" color-interpolation-filters="sRGB">
       <feGaussianBlur in="SourceAlpha" stdDeviation="13"/>
       <feOffset dy="9"/>
@@ -23,50 +15,49 @@
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
   </defs>
-  <circle cx="291" cy="191" r="186" fill="url(#glow)"/>
-  <circle cx="291" cy="191" r="151" stroke="#91B4FF" stroke-opacity=".14"/>
-  <circle cx="291" cy="191" r="120" stroke="#91B4FF" stroke-dasharray="2 8" stroke-opacity=".2"/>
-  <path d="M37 298h476M68 328h426" stroke="#91B4FF" stroke-opacity=".08"/>
+  <circle cx="291" cy="191" r="151" stroke="#f5ebdd" stroke-opacity=".22"/>
+  <circle cx="291" cy="191" r="120" stroke="#eadcc7" stroke-dasharray="2 8" stroke-opacity=".35"/>
+  <path d="M37 298h476M68 328h426" stroke="#f5ebdd" stroke-opacity=".18"/>
   <g filter="url(#shadow)">
-    <rect x="76" y="54" width="350" height="260" rx="8" fill="url(#glass)" stroke="#7189bd" stroke-opacity=".42"/>
-    <path d="M76 90h350" stroke="#91B4FF" stroke-opacity=".15"/>
-    <circle cx="97" cy="72" r="3" fill="#F28C87"/>
-    <circle cx="109" cy="72" r="3" fill="#EAC16B"/>
-    <circle cx="121" cy="72" r="3" fill="#62D4AC"/>
-    <text x="96" y="116" fill="#EAF5F0" font-family="Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">BHASHASHIELD</text>
-    <text x="96" y="134" fill="#91AAA4" font-family="Arial,sans-serif" font-size="8" letter-spacing="1">PERSONAL CYBER SAFETY</text>
-    <rect x="96" y="154" width="189" height="112" rx="4" fill="#0B1416" stroke="#2B4A47"/>
-    <path d="M111 240h158M111 218h158M111 196h158M111 174h158" stroke="#C1E9DD" stroke-opacity=".08"/>
-    <path d="M111 237c19-7 22-4 35-20 14-17 19-4 34-13 18-11 20-30 37-18 17 12 26-9 48-15" stroke="url(#accent)" stroke-linecap="round" stroke-width="2.5"/>
-    <circle cx="265" cy="171" r="4" fill="#c6d8ff"/>
-    <rect x="299" y="154" width="108" height="48" rx="4" fill="#1b2942" stroke="#3b527f"/>
-    <circle cx="315" cy="178" r="7" fill="#54D6A4" fill-opacity=".14" stroke="#66DDB2"/>
-    <path d="m312 178 2 2 4-5" stroke="#8AF0C4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4"/>
-    <text x="329" y="175" fill="#E5F4ED" font-family="Arial,sans-serif" font-size="8" font-weight="700">PRIVATE BY DESIGN</text>
-    <text x="329" y="187" fill="#7F9B94" font-family="Arial,sans-serif" font-size="7">LOCAL ANALYSIS ACTIVE</text>
-    <rect x="299" y="212" width="108" height="54" rx="4" fill="#1b2942" stroke="#3b527f"/>
-    <text x="310" y="229" fill="#82A29A" font-family="Arial,sans-serif" font-size="7" letter-spacing=".7">SIGNALS CHECKED</text>
-    <text x="310" y="251" fill="#E9F5F0" font-family="Arial,sans-serif" font-size="18" font-weight="700">18</text>
-    <path d="M337 248h56" stroke="#91B4FF" stroke-linecap="round" stroke-width="2"/>
-    <circle cx="392" cy="248" r="3" fill="#b9ceff"/>
-    <text x="96" y="291" fill="#84A49B" font-family="Arial,sans-serif" font-size="7" letter-spacing=".8">NO ACCOUNTS · NO TRACKING · NO API KEYS</text>
+    <rect x="76" y="54" width="350" height="260" rx="8" fill="url(#silver)" stroke="#792036" stroke-width="2"/>
+    <path d="M76 90h350" stroke="#792036" stroke-opacity=".35"/>
+    <circle cx="97" cy="72" r="3" fill="#792036"/>
+    <circle cx="109" cy="72" r="3" fill="#9b887b"/>
+    <circle cx="121" cy="72" r="3" fill="#9b887b"/>
+    <text x="96" y="116" fill="#21171a" font-family="Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">BHASHASHIELD</text>
+    <text x="96" y="134" fill="#66585a" font-family="Arial,sans-serif" font-size="8" letter-spacing="1">PERSONAL CYBER SAFETY</text>
+    <rect x="96" y="154" width="189" height="112" rx="4" fill="url(#screen)" stroke="#d9cbbb"/>
+    <path d="M111 240h158M111 218h158M111 196h158M111 174h158" stroke="#9b887b" stroke-opacity=".2"/>
+    <path d="M111 237c19-7 22-4 35-20 14-17 19-4 34-13 18-11 20-30 37-18 17 12 26-9 48-15" stroke="#792036" stroke-linecap="round" stroke-width="2.5"/>
+    <circle cx="265" cy="171" r="4" fill="#792036"/>
+    <rect x="299" y="154" width="108" height="48" rx="4" fill="#fcf7ee" stroke="#d9cbbb"/>
+    <circle cx="315" cy="178" r="7" fill="#f5ebdd" stroke="#792036"/>
+    <path d="m312 178 2 2 4-5" stroke="#792036" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4"/>
+    <text x="329" y="175" fill="#21171a" font-family="Arial,sans-serif" font-size="8" font-weight="700">PRIVATE BY DESIGN</text>
+    <text x="329" y="187" fill="#66585a" font-family="Arial,sans-serif" font-size="7">LOCAL ANALYSIS ACTIVE</text>
+    <rect x="299" y="212" width="108" height="54" rx="4" fill="#fcf7ee" stroke="#d9cbbb"/>
+    <text x="310" y="229" fill="#66585a" font-family="Arial,sans-serif" font-size="7" letter-spacing=".7">SIGNALS CHECKED</text>
+    <text x="310" y="251" fill="#21171a" font-family="Arial,sans-serif" font-size="18" font-weight="700">18</text>
+    <path d="M337 248h56" stroke="#792036" stroke-linecap="round" stroke-width="2"/>
+    <circle cx="392" cy="248" r="3" fill="#792036"/>
+    <text x="96" y="291" fill="#66585a" font-family="Arial,sans-serif" font-size="7" letter-spacing=".8">NO ACCOUNTS · NO TRACKING · NO API KEYS</text>
   </g>
   <g filter="url(#shadow)">
-    <rect x="366" y="102" width="125" height="229" rx="17" fill="url(#phone)" stroke="#91a9da" stroke-opacity=".64"/>
-    <rect x="375" y="121" width="107" height="193" rx="10" fill="#0C1416"/>
-    <rect x="410" y="109" width="37" height="4" rx="2" fill="#55716B"/>
-    <circle cx="428" cy="280" r="30" fill="#13302D" stroke="#54CDB4" stroke-opacity=".42"/>
-    <path d="m414 280 9 9 19-21" stroke="#8DF0D0" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
-    <text x="392" y="154" fill="#93B0A8" font-family="Arial,sans-serif" font-size="7" letter-spacing=".7">SAFETY CHECK</text>
-    <text x="391" y="173" fill="#EAF5F0" font-family="Arial,sans-serif" font-size="11" font-weight="700">Pause.</text>
-    <text x="391" y="188" fill="#EAF5F0" font-family="Arial,sans-serif" font-size="11" font-weight="700">Verify.</text>
-    <text x="391" y="203" fill="#EAF5F0" font-family="Arial,sans-serif" font-size="11" font-weight="700">Then act.</text>
-    <path d="M391 216h72" stroke="#3b4e70"/>
-    <text x="392" y="232" fill="#83A29A" font-family="Arial,sans-serif" font-size="7">Your next step</text>
-    <text x="392" y="246" fill="#B9D2C9" font-family="Arial,sans-serif" font-size="7">Use a trusted</text>
-    <text x="392" y="257" fill="#B9D2C9" font-family="Arial,sans-serif" font-size="7">official channel.</text>
+    <rect x="366" y="102" width="125" height="229" rx="17" fill="url(#silver)" stroke="#792036" stroke-width="2"/>
+    <rect x="375" y="121" width="107" height="193" rx="10" fill="#fcf7ee"/>
+    <rect x="410" y="109" width="37" height="4" rx="2" fill="#9b887b"/>
+    <circle cx="428" cy="280" r="30" fill="#eadcc7" stroke="#d9cbbb"/>
+    <path d="m414 280 9 9 19-21" stroke="#792036" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+    <text x="392" y="154" fill="#66585a" font-family="Arial,sans-serif" font-size="7" letter-spacing=".7">SAFETY CHECK</text>
+    <text x="391" y="173" fill="#21171a" font-family="Arial,sans-serif" font-size="11" font-weight="700">Pause.</text>
+    <text x="391" y="188" fill="#21171a" font-family="Arial,sans-serif" font-size="11" font-weight="700">Verify.</text>
+    <text x="391" y="203" fill="#21171a" font-family="Arial,sans-serif" font-size="11" font-weight="700">Then act.</text>
+    <path d="M391 216h72" stroke="#d9cbbb"/>
+    <text x="392" y="232" fill="#66585a" font-family="Arial,sans-serif" font-size="7">Your next step</text>
+    <text x="392" y="246" fill="#21171a" font-family="Arial,sans-serif" font-size="7">Use a trusted</text>
+    <text x="392" y="257" fill="#21171a" font-family="Arial,sans-serif" font-size="7">official channel.</text>
   </g>
-  <circle cx="457" cy="84" r="4" fill="#a9c5ff"/>
-  <circle cx="54" cy="192" r="3" fill="#a9c5ff" fill-opacity=".7"/>
-  <circle cx="509" cy="250" r="3" fill="#7898df" fill-opacity=".7"/>
+  <circle cx="457" cy="84" r="4" fill="#eadcc7"/>
+  <circle cx="54" cy="192" r="3" fill="#f5ebdd" fill-opacity=".7"/>
+  <circle cx="509" cy="250" r="3" fill="#eadcc7" fill-opacity=".8"/>
 </svg>

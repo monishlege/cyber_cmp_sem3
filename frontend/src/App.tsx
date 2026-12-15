@@ -169,8 +169,8 @@ function App() {
     const media = window.matchMedia('(prefers-color-scheme: light)')
     const applySystemTheme = (isLight: boolean) => {
       document.documentElement.dataset.theme = isLight ? 'light' : 'dark'
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isLight ? '#f3f6fc' : '#101827')
-      const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="${isLight ? '#e3ebff' : '#1d2b42'}"/><path d="M32 8 50 15v14c0 13-8 22-18 27C22 51 14 42 14 29V15z" fill="none" stroke="${isLight ? '#2857bd' : '#91b4ff'}" stroke-width="3"/><path d="M18 32h10l5-10 6 20 5-10h3" fill="none" stroke="${isLight ? '#2857bd' : '#d2e0ff'}" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/><circle cx="32" cy="32" r="20" fill="none" stroke="${isLight ? '#2857bd' : '#91b4ff'}" stroke-dasharray="2 5" opacity=".45"/></svg>`
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#4a1020')
+      const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#eadcc7"/><path d="M32 8 50 15v14c0 13-8 22-18 27C22 51 14 42 14 29V15z" fill="none" stroke="#792036" stroke-width="3"/><path d="M18 32h10l5-10 6 20 5-10h3" fill="none" stroke="#21171a" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/><circle cx="32" cy="32" r="20" fill="none" stroke="#792036" stroke-dasharray="2 5" opacity=".65"/></svg>'
       let icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
       if (!icon) {
         icon = document.createElement('link')
