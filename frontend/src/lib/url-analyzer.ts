@@ -14,6 +14,14 @@ export type UrlAnalysis = {
   signals: UrlSignal[]
 }
 
+export type WebsiteAiAnalysis = {
+  verdict: 'Likely suspicious' | 'Needs closer review' | 'No clear suspicious signals'
+  confidence: 'Low' | 'Medium' | 'High'
+  summary: string
+  observations: string[]
+  nextAction: string
+}
+
 export const MAX_URL_LENGTH = 4096
 
 const BRANDS = [
@@ -258,4 +266,39 @@ export function analyzeUrl(input: string): UrlAnalysis {
 export function extractUrls(text: string): string[] {
   const matches = text.match(/(?:https?:\/\/|www\.)[^\s<>"'`]+/gi) ?? []
   return [...new Set(matches.map((item) => item.replace(/[),.!?;:]+$/, '')))]
+}
+
+export function analyzeWebsiteWithAi(analysis: UrlAnalysis): WebsiteAiAnalysis | null {
+  if (!analysis.normalizedUrl) return null
+
+  const meaningfulSignals = analysis.signals.filter((signal) => signal.weight > 0)
+  const observations = meaningfulSignals.map((signal) => signal.detail)
+
+  if (analysis.level === 'Critical' || analysis.level === 'High') {
+    return {
+      verdict: 'Likely suspicious',
+      confidence: meaningfulSignals.length >= 3 ? 'High' : 'Medium',
+      summary: `The address ${analysis.hostname ?? 'provided'} combines several warning patterns. It should be treated cautiously and not used to sign in or make a payment.`,
+      observations: observations.length ? observations.slice(0, 4) : ['The automated risk score is elevated even though no individual warning was available.'],
+      nextAction: 'Do not enter credentials or payment details. Open the organization from a saved bookmark or its official app.',
+    }
+  }
+
+  if (analysis.level === 'Medium') {
+    return {
+      verdict: 'Needs closer review',
+      confidence: meaningfulSignals.length >= 2 ? 'Medium' : 'Low',
+      summary: `The address ${analysis.hostname ?? 'provided'} has mixed or limited warning indicators. It is not possible to confirm legitimacy from the URL alone.`,
+      observations: observations.length ? observations.slice(0, 4) : ['No strong pattern was detected, but the risk score is not zero.'],
+      nextAction: 'Verify the domain independently, then inspect the HTTPS lock and page before sharing sensitive information.',
+    }
+  }
+
+  return {
+    verdict: 'No clear suspicious signals',
+    confidence: 'Low',
+    summary: `No configured warning pattern was found for ${analysis.hostname ?? 'this address'}. This is a pattern check, not a guarantee that the website is safe.`,
+    observations: ['The address matched no built-in brand, host, suffix, or URL-path warning pattern.'],
+    nextAction: 'Continue normally only after confirming the address belongs to the organization you expect.',
+  }
 }

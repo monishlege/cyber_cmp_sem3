@@ -18,7 +18,8 @@ require.extensions['.tsx'] = (module, filename) => {
   module._compile(output, filename)
 }
 
-const { analyzeUrl, MAX_URL_LENGTH } = require('../src/lib/url-analyzer.ts')
+const { analyzeUrl, analyzeWebsiteWithAi, MAX_URL_LENGTH } = require('../src/lib/url-analyzer.ts')
+const { analyzeCallWithAi, analyzeMessageWithAi, analyzePasswordWithAi, analyzePermissionsWithAi } = require('../src/lib/ai-analysis.ts')
 const { analyzeMessage, MAX_MESSAGE_LENGTH, permissionRisk } = require('../src/lib/security.ts')
 const { estimateCrackTime, estimatePassword, MAX_PASSWORD_LENGTH } = require('../src/lib/password-analyzer.ts')
 const { clearLocalProfile, exportLocalProfile, exportTrainingCsv, readLocalProfile, writeLocalProfile } = require('../src/lib/storage.ts')
@@ -56,6 +57,40 @@ test('exact brand labels on an unrelated domain are flagged', () => {
 test('punycode hostname is flagged', () => {
   const result = analyzeUrl('https://xn--pple-43d.com')
   assert.ok(result.signals.some((signal) => signal.id === 'idn'))
+})
+
+test('on-device AI website review summarizes URL findings and safe next actions', () => {
+  const suspicious = analyzeWebsiteWithAi(analyzeUrl('https://sbi-login.xyz/kyc-update'))
+  assert.equal(suspicious.verdict, 'Likely suspicious')
+  assert.ok(suspicious.summary.includes('sbi-login.xyz'))
+  assert.ok(suspicious.observations.length > 0)
+  assert.match(suspicious.nextAction, /Do not enter credentials/)
+
+  const clean = analyzeWebsiteWithAi(analyzeUrl('https://accounts.google.com'))
+  assert.equal(clean.verdict, 'No clear suspicious signals')
+  assert.equal(clean.confidence, 'Low')
+  assert.equal(analyzeWebsiteWithAi(analyzeUrl('https://')), null)
+})
+
+test('on-device AI reviews summarize message, password, call, and permission findings', () => {
+  const messageReview = analyzeMessageWithAi(analyzeMessage('Urgent, share your OTP now'))
+  assert.equal(messageReview.verdict, 'Needs closer review')
+  assert.match(messageReview.nextAction, /Pause before acting/)
+
+  const passwordReview = analyzePasswordWithAi(estimatePassword('Password123'))
+  assert.equal(passwordReview.verdict, 'Needs closer review')
+  assert.ok(!JSON.stringify(passwordReview).includes('Password123'))
+
+  const callReview = analyzeCallWithAi('Critical', ['Secret transfer demand', 'OTP request'])
+  assert.equal(callReview.verdict, 'Likely suspicious')
+  assert.match(callReview.nextAction, /End the call/)
+
+  const permissionReview = analyzePermissionsWithAi(
+    { level: 'Critical', hasSensitivePair: true, hasInstallChain: true, hasOverlayChain: false },
+    [{ label: 'Read SMS', purpose: 'Can expose codes.' }],
+  )
+  assert.equal(permissionReview.verdict, 'Likely suspicious')
+  assert.ok(permissionReview.observations.some((item) => item.includes('Accessibility combined')))
 })
 
 test('mixed-script hostnames and percent-encoded lure paths are detected', () => {

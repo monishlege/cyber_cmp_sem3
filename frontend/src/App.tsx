@@ -10,7 +10,8 @@ import { Capacitor } from '@capacitor/core'
 import { Share } from '@capacitor/share'
 import { analyzeMessage, appPermissions, MAX_MESSAGE_LENGTH, permissionRisk, type MessageAnalysis, type RiskLevel } from './lib/security'
 import { clearLocalProfile, exportLocalProfile, exportTrainingCsv, readLocalProfile, writeLocalProfile, type TrainingSession } from './lib/storage'
-import { analyzeUrl, MAX_URL_LENGTH } from './lib/url-analyzer'
+import { analyzeUrl, analyzeWebsiteWithAi, MAX_URL_LENGTH, type WebsiteAiAnalysis } from './lib/url-analyzer'
+import { analyzeCallWithAi, analyzeMessageWithAi, analyzePasswordWithAi, analyzePermissionsWithAi, type LocalAiReview } from './lib/ai-analysis'
 import { estimateCrackTime, estimatePassword, MAX_PASSWORD_LENGTH } from './lib/password-analyzer'
 import { languages, type LanguageCode } from './i18n/languages'
 import { getDictionary } from './i18n/dictionaries'
@@ -107,6 +108,27 @@ const quizQuestions = [
   },
 ]
 
+function createRandomizedQuiz() {
+  return quizQuestions.map((question) => {
+    const answers = question.answers.map((text, originalIndex) => ({
+      text,
+      originalIndex,
+    }))
+
+    for (let index = answers.length - 1; index > 0; index -= 1) {
+      const randomIndex = Math.floor(Math.random() * (index + 1))
+      const currentAnswer = answers[index]
+      answers[index] = answers[randomIndex]
+      answers[randomIndex] = currentAnswer
+    }
+
+    return {
+      answers: answers.map((answer) => answer.text),
+      correct: answers.findIndex((answer) => answer.originalIndex === question.correct),
+    }
+  })
+}
+
 const claims = [
   { id: 'package', label: 'A confiscated package or customs fee', detail: 'Unexpected delivery-fee demands are a common pretext.' },
   { id: 'authority', label: 'A police or government video call', detail: 'Officials do not conduct arrests or investigations over improvised video calls.' },
@@ -141,6 +163,7 @@ function App() {
   const [answer, setAnswer] = useState<number | null>(null)
   const [score, setScore] = useState(0)
   const [quizComplete, setQuizComplete] = useState(false)
+  const [randomizedQuiz, setRandomizedQuiz] = useState(createRandomizedQuiz)
 
   useEffect(() => {
     setStorageAvailable(trainingSessions.length
@@ -227,6 +250,7 @@ function App() {
   }
 
   const restartQuiz = () => {
+    setRandomizedQuiz(createRandomizedQuiz())
     setQuestionIndex(0)
     setAnswer(null)
     setScore(0)
@@ -328,10 +352,10 @@ function App() {
           {activeView === 'call' && <CallTriage language={language} selectedClaims={selectedClaims} toggleClaim={toggleClaim} />}
           {activeView === 'apps' && <PermissionAudit language={language} permissions={permissions} togglePermission={togglePermission} summary={permissionSummary} />}
           {activeView === 'matrix' && <EmergencyMatrix language={language} dictionary={dictionary} />}
-          {activeView === 'challenge' && <ScenarioLab language={language} questionIndex={questionIndex} answer={answer} score={score} complete={quizComplete} setAnswer={(selected) => {
+          {activeView === 'challenge' && <ScenarioLab language={language} randomizedQuestion={randomizedQuiz[questionIndex]} questionIndex={questionIndex} answer={answer} score={score} complete={quizComplete} setAnswer={(selected) => {
             if (answer !== null) return
             setAnswer(selected)
-            if (selected === quizQuestions[questionIndex].correct) setScore((current) => current + 1)
+            if (selected === randomizedQuiz[questionIndex].correct) setScore((current) => current + 1)
           }} next={() => {
             if (questionIndex === quizQuestions.length - 1) finishQuiz()
             else { setQuestionIndex((current) => current + 1); setAnswer(null) }
@@ -376,10 +400,36 @@ function ModuleCard({ language, index, icon, tone, title, description, meta, onC
   return <Localize language={language}><button className={`module-card module-${tone}`} onClick={onClick}><div className="module-card-top"><span className="module-icon">{icon}</span><span className="module-index">{index} <ArrowUpRight size={14} /></span></div><div className="module-meta">{meta}</div><h3>{title}</h3><p>{description}</p><span className="module-open">Open tool <ArrowRight size={14} /></span></button></Localize>
 }
 
+function LocalAiReviewAction({ review, onAnalyze, disabled = false }: { review: LocalAiReview | null; onAnalyze: () => void; disabled?: boolean }) {
+  return <div className="local-ai-review">
+    <button className="button button-secondary ai-analyze-button" disabled={disabled} onClick={onAnalyze}><ScanLine size={14} />AI Analyze</button>
+    {review && <div className={`ai-result ai-verdict-${review.verdict === 'Likely suspicious' ? 'danger' : review.verdict === 'Needs closer review' ? 'review' : 'clear'}`} aria-live="polite">
+      <div className="ai-result-top"><strong>{review.verdict}</strong><span>CONFIDENCE: {review.confidence.toUpperCase()}</span></div>
+      <p>{review.summary}</p>
+      {review.observations.length > 0 && <ul>{review.observations.map((observation) => <li key={observation}>{observation}</li>)}</ul>}
+      <div className="ai-next-action"><ShieldCheck size={14} /><p><strong>Next action:</strong> {review.nextAction}</p></div>
+    </div>}
+  </div>
+}
+
 function UrlScanner({ language, dictionary }: { language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
   const [value, setValue] = useState('')
   const [result, setResult] = useState<ReturnType<typeof analyzeUrl> | null>(null)
-  const scan = () => setResult(analyzeUrl(value))
+  const [aiAnalysis, setAiAnalysis] = useState<WebsiteAiAnalysis | null>(null)
+  const [aiLoading, setAiLoading] = useState(false)
+  const scan = () => {
+    setAiAnalysis(null)
+    setResult(analyzeUrl(value))
+  }
+  const runAiAnalysis = () => {
+    if (!result) return
+    setAiLoading(true)
+    setAiAnalysis(null)
+    window.setTimeout(() => {
+      setAiAnalysis(analyzeWebsiteWithAi(result))
+      setAiLoading(false)
+    }, 450)
+  }
   const listen = () => {
     const spoken = result
       ? `URL risk indicator score ${result.score} out of 100. ${result.signals.map((signal) => signal.title + '. ' + signal.detail).join('. ')}`
@@ -392,7 +442,7 @@ function UrlScanner({ language, dictionary }: { language: LanguageCode; dictiona
     <div className="tool-panel url-scanner-panel">
       <div className="tool-panel-heading"><div className="tool-icon cyan-icon"><Link2 size={18} /></div><div><h2>Link analysis</h2><p>No page is opened and no API key is needed.</p></div><span className="local-tag"><span /> ON-DEVICE CLASSIFIER</span></div>
       <label className="field-label" htmlFor="url-input">WEB ADDRESS <span>HTTPS:// IS OPTIONAL</span></label>
-      <div className="url-input-row"><input id="url-input" value={value} maxLength={MAX_URL_LENGTH} onChange={(event) => { setValue(event.target.value); setResult(null) }} onKeyDown={(event) => { if (event.key === 'Enter') scan() }} placeholder="https://example.com/account" autoComplete="url" inputMode="url" /><button className="button button-primary" disabled={!value.trim()} onClick={scan}><ScanLine size={15} />{dictionary.analyze}</button></div>
+      <div className="url-input-row"><input id="url-input" value={value} maxLength={MAX_URL_LENGTH} onChange={(event) => { setValue(event.target.value); setResult(null); setAiAnalysis(null) }} onKeyDown={(event) => { if (event.key === 'Enter') scan() }} placeholder="https://example.com/account" autoComplete="url" inputMode="url" /><button className="button button-primary" disabled={!value.trim()} onClick={scan}><ScanLine size={15} />{dictionary.analyze}</button></div>
       <p className="privacy-hint">The address is analyzed only in this browser. The page is never fetched, opened, or sent to a reputation service.</p>
     </div>
     {result &&     <div className="url-result tool-panel" aria-live="polite">
@@ -401,6 +451,19 @@ function UrlScanner({ language, dictionary }: { language: LanguageCode; dictiona
       <div className="score-block"><div className="score-number">{result.score}<span>/100</span></div><div className="score-copy"><strong>{result.level} risk indicators</strong><span>Pattern score, not a verdict or live reputation check</span></div><button className="text-action" onClick={listen}><Volume2 size={14} />{dictionary.listen}</button></div>
       <div className="score-bar"><span className={`score-fill risk-fill-${result.level.toLowerCase()}`} style={{ width: `${Math.max(result.score, 2)}%` }} /></div>
       <div className="finding-list">{result.signals.filter((signal) => signal.weight > 0).length ? result.signals.filter((signal) => signal.weight > 0).map((signal) => <div className="finding-item" key={signal.id}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{signal.title}</strong><p>{signal.detail}</p></div></div>) : <div className="no-findings"><CheckCircle2 size={16} /><span>No configured URL patterns matched. This does not establish that the site is safe.</span></div>}</div>
+      <div className="ai-analysis-section">
+        <div className="ai-analysis-heading">
+          <div><span className="eyebrow">AI WEBSITE REVIEW</span><h3>Explain this result</h3></div>
+          <button className="button button-secondary ai-analyze-button" disabled={aiLoading || !result.normalizedUrl} onClick={runAiAnalysis}><ScanLine size={14} />{aiLoading ? 'Analyzing...' : aiAnalysis ? 'Analyze again' : 'AI Analyze'}</button>
+        </div>
+        {aiLoading && <div className="ai-loading"><span /> Reviewing URL indicators on this device...</div>}
+        {aiAnalysis && <div className={`ai-result ai-verdict-${aiAnalysis.verdict === 'Likely suspicious' ? 'danger' : aiAnalysis.verdict === 'Needs closer review' ? 'review' : 'clear'}`}>
+          <div className="ai-result-top"><strong>{aiAnalysis.verdict}</strong><span>CONFIDENCE: {aiAnalysis.confidence.toUpperCase()}</span></div>
+          <p>{aiAnalysis.summary}</p>
+          {aiAnalysis.observations.length > 0 && <ul>{aiAnalysis.observations.map((observation) => <li key={observation}>{observation}</li>)}</ul>}
+          <div className="ai-next-action"><ShieldCheck size={14} /><p><strong>Next action:</strong> {aiAnalysis.nextAction}</p></div>
+        </div>}
+      </div>
     </>}
     </div>}
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>A low score is not a safety guarantee.</strong> This tool does not fetch the page, inspect downloads, check a threat-intelligence database, or follow redirects. When unsure, visit the organization using its official app or a saved bookmark.</p></div>
@@ -409,6 +472,7 @@ function UrlScanner({ language, dictionary }: { language: LanguageCode; dictiona
 
 function PasswordAudit({ language, dictionary }: { language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
   const [password, setPassword] = useState('')
+  const [aiReview, setAiReview] = useState<LocalAiReview | null>(null)
   const estimate = estimatePassword(password)
   const crackTime = password ? estimateCrackTime(estimate.entropy) : '—'
 
@@ -417,10 +481,11 @@ function PasswordAudit({ language, dictionary }: { language: LanguageCode; dicti
     <section className="tool-panel password-panel">
       <div className="tool-panel-heading"><div className="tool-icon cyan-icon"><KeyRound size={18} /></div><div><h2>{dictionary.password}</h2><p>{dictionary.passwordPrivacy}</p></div><span className="local-tag"><span /> 0 BYTES PLAINTEXT SENT</span></div>
       <label className="field-label" htmlFor="password-input">PASSWORD <span>INPUT IS NEVER SAVED</span></label>
-      <div className="url-input-row"><input id="password-input" type="password" maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Type a password to audit locally" /><button className="button button-secondary" disabled={!password} onClick={() => setPassword('')}>Clear</button></div>
+      <div className="url-input-row"><input id="password-input" type="password" maxLength={MAX_PASSWORD_LENGTH} autoComplete="new-password" value={password} onChange={(event) => { setPassword(event.target.value); setAiReview(null) }} placeholder="Type a password to audit locally" /><button className="button button-secondary" disabled={!password} onClick={() => { setPassword(''); setAiReview(null) }}>Clear</button></div>
       <div className="password-stats"><div><span>ESTIMATED ENTROPY</span><strong>{password ? `${estimate.entropy} bits` : '—'}</strong></div><div><span>THEORETICAL GUESS TIME</span><strong>{crackTime}</strong></div><div><span>BREACH DATA</span><strong>Not queried</strong></div></div>
       <p className="privacy-hint">{localizeText(language, 'Observed Shannon entropy:')} {password ? `${estimate.shannon.toFixed(2)} ${localizeText(language, 'bits per character')}` : '—'}. {localizeText(language, 'Crack time assumes 10 billion guesses per second and is only a rough offline-attack illustration.')}</p>
       {estimate.signals.length > 0 && <div className="finding-list">{estimate.signals.map((signal) => <div className="finding-item" key={signal}><span className="finding-mark"><AlertTriangle size={14} /></span><div><strong>{signal}</strong><p>Consider a long, unique passphrase stored in a reputable password manager.</p></div></div>)}</div>}
+      {password && <LocalAiReviewAction review={aiReview} onAnalyze={() => setAiReview(analyzePasswordWithAi(estimate))} />}
     </section>
   </></Localize>
 }
@@ -443,14 +508,15 @@ function Learn({ language, openLesson, setOpenLesson, onNavigate }: { language: 
 }
 
 function MessageInspector({ message, setMessage, analysis, analysisError, runAnalysis, loadExample, language, dictionary }: { message: string; setMessage: (value: string) => void; analysis: MessageAnalysis | null; analysisError: string | null; runAnalysis: () => void; loadExample: () => void; language: LanguageCode; dictionary: ReturnType<typeof getDictionary> }) {
+  const [aiReview, setAiReview] = useState<LocalAiReview | null>(null)
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="INSPECTOR / MESSAGE TRIAGE" title={getSiteText(language, 'messageTitle')} description={getSiteText(language, 'messageDescription')} />
     <div className="inspector-layout"><section className="tool-panel message-panel"><div className="tool-panel-heading"><div className="tool-icon cyan-icon"><Mail size={18} /></div><div><h2>Message inspector</h2><p>Paste the message text or email headers below.</p></div><span className="local-tag"><span /> LOCAL ONLY</span></div>
-      <label className="field-label" htmlFor="message-input">MESSAGE CONTENT <span>TEXT STAYS IN YOUR BROWSER</span></label><textarea id="message-input" value={message} maxLength={MAX_MESSAGE_LENGTH} onChange={(event) => setMessage(event.target.value)} placeholder={'Paste a suspicious email, SMS, or email header…\n\nTip: include the From: line and any URLs for a more useful check.'} />
-      <div className="input-footer"><span>{message.length} CHARACTERS <span className="footer-separator">·</span> NO FILES OR LINKS OPENED</span><button className="text-action" onClick={loadExample}><Copy size={13} /> Load demo</button></div>
-      <button className="button button-primary analyze-button" onClick={runAnalysis} disabled={!message.trim()}><ScanLine size={16} /> Analyze message <ArrowRight size={14} /></button>
+      <label className="field-label" htmlFor="message-input">MESSAGE CONTENT <span>TEXT STAYS IN YOUR BROWSER</span></label><textarea id="message-input" value={message} maxLength={MAX_MESSAGE_LENGTH} onChange={(event) => { setMessage(event.target.value); setAiReview(null) }} placeholder={'Paste a suspicious email, SMS, or email header…\n\nTip: include the From: line and any URLs for a more useful check.'} />
+      <div className="input-footer"><span>{message.length} CHARACTERS <span className="footer-separator">·</span> NO FILES OR LINKS OPENED</span><button className="text-action" onClick={() => { loadExample(); setAiReview(null) }}><Copy size={13} /> Load demo</button></div>
+      <button className="button button-primary analyze-button" onClick={() => { setAiReview(null); runAnalysis() }} disabled={!message.trim()}><ScanLine size={16} /> Analyze message <ArrowRight size={14} /></button>
     </section>
-    <section className={`result-panel ${analysis ? 'has-result' : ''}`} aria-live="polite">{analysisError ? <div className="inline-error" role="alert">{analysisError}</div> : analysis ? <AnalysisResult analysis={analysis} language={language} dictionary={dictionary} /> : <div className="empty-result"><div className="empty-radar"><Radar size={32} strokeWidth={1.2} /></div><span className="eyebrow">AWAITING INPUT</span><h2>Your analysis<br />will appear here.</h2><p>We check the text for pressure tactics, suspicious URLs, and sender mismatches.</p><div className="result-foot"><LockKeyhole size={13} /> No external sandbox used</div></div>}</section></div>
+    <section className={`result-panel ${analysis ? 'has-result' : ''}`} aria-live="polite">{analysisError ? <div className="inline-error" role="alert">{analysisError}</div> : analysis ? <><AnalysisResult analysis={analysis} language={language} dictionary={dictionary} /><LocalAiReviewAction review={aiReview} onAnalyze={() => setAiReview(analyzeMessageWithAi(analysis))} /></> : <div className="empty-result"><div className="empty-radar"><Radar size={32} strokeWidth={1.2} /></div><span className="eyebrow">AWAITING INPUT</span><h2>Your analysis<br />will appear here.</h2><p>We check the text for pressure tactics, suspicious URLs, and sender mismatches.</p><div className="result-foot"><LockKeyhole size={13} /> No external sandbox used</div></div>}</section></div>
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>A clean result does not mean a message is safe.</strong> This educational tool checks a small set of text patterns and cannot verify senders, links, or attachments.</p></div>
   </></Localize>
 }
@@ -466,6 +532,11 @@ function AnalysisResult({ analysis, language, dictionary }: { analysis: MessageA
 
 function CallTriage({ language, selectedClaims, toggleClaim }: { language: LanguageCode; selectedClaims: string[]; toggleClaim: (id: string) => void }) {
   const [transcript, setTranscript] = useState('')
+  const [aiReview, setAiReview] = useState<LocalAiReview | null>(null)
+  const toggleClaimAndClearReview = (id: string) => {
+    setAiReview(null)
+    toggleClaim(id)
+  }
   const patterns: Record<string, RegExp> = {
     authority: /\b(?:cbi|trai|rbi|police|customs|cyber cell|digital arrest)\b/i,
     payment: /\b(?:upi|transfer|gift card|crypto|safe account|wire transfer)\b/i,
@@ -481,11 +552,12 @@ function CallTriage({ language, selectedClaims, toggleClaim }: { language: Langu
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="TRIAGE / CALL & VIDEO SCAMS" title={getSiteText(language, 'callTitle')} description={getSiteText(language, 'callDescription')} />
     <div className="call-layout"><section className="tool-panel call-panel">    <div className="tool-panel-heading"><div className="tool-icon rose-icon"><Activity size={18} /></div><div><h2>What did they claim?</h2><p>Select all statements that match the call.</p></div><span className="scenario-id">LOCAL TRIAGE</span></div>
-    <div className="claim-list">{claims.map((claim) => <button key={claim.id} type="button" aria-pressed={selectedClaims.includes(claim.id)} className={`claim-option ${selectedClaims.includes(claim.id) ? 'selected' : ''}`} onClick={() => toggleClaim(claim.id)}><span className="custom-check">{selectedClaims.includes(claim.id) && <Check size={13} />}</span><span className="claim-copy"><strong>{claim.label}</strong><small>{claim.detail}</small></span><ChevronRight size={15} /></button>)}</div>
-    <label className="field-label transcript-label" htmlFor="call-transcript">TRANSCRIPT PATTERN MATCHER <span>OPTIONAL · LOCAL ONLY</span></label><textarea id="call-transcript" maxLength={5000} value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder="Enter a few words you heard, such as a demand to transfer money or share an OTP." />
+    <div className="claim-list">{claims.map((claim) => <button key={claim.id} type="button" aria-pressed={selectedClaims.includes(claim.id)} className={`claim-option ${selectedClaims.includes(claim.id) ? 'selected' : ''}`} onClick={() => toggleClaimAndClearReview(claim.id)}><span className="custom-check">{selectedClaims.includes(claim.id) && <Check size={13} />}</span><span className="claim-copy"><strong>{claim.label}</strong><small>{claim.detail}</small></span><ChevronRight size={15} /></button>)}</div>
+    <label className="field-label transcript-label" htmlFor="call-transcript">TRANSCRIPT PATTERN MATCHER <span>OPTIONAL · LOCAL ONLY</span></label><textarea id="call-transcript" maxLength={5000} value={transcript} onChange={(event) => { setTranscript(event.target.value); setAiReview(null) }} placeholder="Enter a few words you heard, such as a demand to transfer money or share an OTP." />
       {detected.length > 0 && <p className="privacy-hint">Matched transcript patterns: {detected.join(', ')}.</p>}
       <div className="call-script"><div className="script-label"><span className="script-pulse" /> ON-DEVICE CALL RISK SIGNALS</div><p>Risk is based on selected tactics and text patterns. Audio is not captured, recorded, or analyzed.</p><span className="script-time">{activeSignals.length} SIGNALS <span>·</span> NO AUDIO ACCESS</span></div>
     </section><section className="call-result">    <div className="call-verdict"><div className="verdict-icon"><ShieldAlert size={21} /></div><div><span className="eyebrow">{localizeText(language, 'TRIAGE ASSESSMENT')} · {score}/100</span><h2>{elevated ? 'Treat this as suspicious.' : 'Pause and verify independently.'}</h2></div></div><RiskBadge language={language} level={level} /><p className="verdict-copy">{elevated ? 'These claims match common coercion tactics. No legitimate official should demand a secret transfer or prevent you from ending a call.' : 'A caller’s identity is not proven by caller ID, video, or an official-sounding script. Take time to verify before acting.'}</p>
+      <LocalAiReviewAction review={aiReview} onAnalyze={() => setAiReview(analyzeCallWithAi(level, activeSignals.map((id) => claims.find((claim) => claim.id === id)?.label ?? id)))} />
       <div className="protocol-heading"><ClipboardCheck size={15} /> IMMEDIATE PROTOCOL</div><ol className="protocol-list"><li><span>01</span><p><strong>End the call.</strong> Do not argue, transfer funds, share codes, or install an app.</p></li><li><span>02</span><p><strong>Find a trusted channel.</strong> Use a number from the agency’s official website or known paperwork, not caller-provided details.</p></li><li><span>03</span><p><strong>Bring in someone you trust.</strong> If money or personal data was shared, contact your bank and local authorities promptly.</p></li></ol>
       <div className="hotline-note"><Globe2 size={15} /><p><strong>Need an official contact?</strong><br />Search your government or agency’s official website directly. For financial cyber fraud in India, call 1930 and report at cybercrime.gov.in.</p></div>
     </section></div>
@@ -495,17 +567,23 @@ function CallTriage({ language, selectedClaims, toggleClaim }: { language: Langu
 
 function PermissionAudit({ language, permissions, togglePermission, summary }: { language: LanguageCode; permissions: string[]; togglePermission: (id: string) => void; summary: ReturnType<typeof permissionRisk> }) {
   const [appName, setAppName] = useState('')
+  const [aiReview, setAiReview] = useState<LocalAiReview | null>(null)
+  const togglePermissionAndClearReview = (id: string) => {
+    setAiReview(null)
+    togglePermission(id)
+  }
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="APP AUDIT / PERMISSION CHECKER" title={getSiteText(language, 'permissionsTitle')} description={getSiteText(language, 'permissionsDescription')} />
     <div className="permission-layout"><section className="tool-panel permission-panel"><div className="tool-panel-heading"><div className="tool-icon amber-icon"><Smartphone size={18} /></div><div><h2>Permission profile</h2><label className="app-name-field">App name<input maxLength={120} value={appName} onChange={(event) => setAppName(event.target.value)} placeholder="Optional" /></label></div><span className="scenario-id">USER PROFILE</span></div><div className="permission-warning"><AlertTriangle size={16} /><span>Compare each requested permission with the app’s actual purpose. This checklist does not read device permissions.</span></div>
-      <div className="permission-list">{appPermissions.map((permission) => <label key={permission.id} className={`permission-row ${permissions.includes(permission.id) ? 'permission-selected' : ''}`}><span className={`permission-symbol permission-${permission.id}`}>{permission.id === 'accessibility' ? <ScanLine size={16} /> : permission.id === 'sms' ? <Mail size={16} /> : permission.id === 'contacts' ? <Activity size={16} /> : permission.id === 'install' ? <ArrowDownRight size={16} /> : permission.id === 'camera' ? <Fingerprint size={16} /> : permission.id === 'location' ? <Globe2 size={16} /> : permission.id === 'overlay' ? <Layers size={16} /> : <Activity size={16} />}</span><span className="permission-copy"><strong>{permission.label}</strong><small>{permission.purpose}</small></span><input type="checkbox" checked={permissions.includes(permission.id)} onChange={() => togglePermission(permission.id)} /><span className="toggle-track" /></label>)}</div>
-      <div className="permission-foot"><span><LockKeyhole size={13} /> USER-DEFINED PROFILE · NO DEVICE ACCESS</span><button className="text-action" onClick={() => { for (const id of permissions) togglePermission(id) }}><RotateCcw size={13} /> Clear selection</button></div>
+      <div className="permission-list">{appPermissions.map((permission) => <label key={permission.id} className={`permission-row ${permissions.includes(permission.id) ? 'permission-selected' : ''}`}><span className={`permission-symbol permission-${permission.id}`}>{permission.id === 'accessibility' ? <ScanLine size={16} /> : permission.id === 'sms' ? <Mail size={16} /> : permission.id === 'contacts' ? <Activity size={16} /> : permission.id === 'install' ? <ArrowDownRight size={16} /> : permission.id === 'camera' ? <Fingerprint size={16} /> : permission.id === 'location' ? <Globe2 size={16} /> : permission.id === 'overlay' ? <Layers size={16} /> : <Activity size={16} />}</span><span className="permission-copy"><strong>{permission.label}</strong><small>{permission.purpose}</small></span><input type="checkbox" checked={permissions.includes(permission.id)} onChange={() => togglePermissionAndClearReview(permission.id)} /><span className="toggle-track" /></label>)}</div>
+      <div className="permission-foot"><span><LockKeyhole size={13} /> USER-DEFINED PROFILE · NO DEVICE ACCESS</span><button className="text-action" onClick={() => { for (const id of permissions) togglePermissionAndClearReview(id) }}><RotateCcw size={13} /> Clear selection</button></div>
     </section><section className="permission-result"><div className="permission-score-head"><div><span className="eyebrow">COMBINATION RISK</span><h2>{summary.level} concern</h2>{appName.trim() && <p>Assessment for {appName.trim()}</p>}</div><RiskBadge language={language} level={summary.level} /></div><div className="permission-score"><span>{summary.score}</span><span>/100</span><div className="score-bar"><span className={`score-fill risk-fill-${summary.level.toLowerCase()}`} style={{ width: `${Math.max(summary.score, 2)}%` }} /></div></div><div className="matrix-heading"><strong>Risk signals in this profile</strong><span>{permissions.length} ACTIVE</span></div>
       <div className="matrix-list">{permissions.length === 0 ? <div className="matrix-empty"><CheckCircle2 size={16} /> No permissions selected.</div> : appPermissions.filter((item) => permissions.includes(item.id)).map((permission) => <div className="matrix-row" key={permission.id}><span className="matrix-risk-dot" /><div><strong>{permission.label}</strong><p>{permission.purpose}</p></div></div>)}</div>
       {summary.hasSensitivePair && <div className="combo-alert"><TriangleAlert size={15} /><p><strong>High-risk combination:</strong> Accessibility plus SMS or notification access can expose codes and automate actions.</p></div>}
       {summary.hasInstallChain && <div className="combo-alert"><TriangleAlert size={15} /><p><strong>Install chain detected:</strong> Unknown-app installation plus Accessibility can enable additional software and hands-free control.</p></div>}
       {summary.hasOverlayChain && <div className="combo-alert"><TriangleAlert size={15} /><p><strong>Overlay risk combination:</strong> Unknown-app installation plus display-over-other-apps can support deceptive screens and credential capture.</p></div>}
       <div className="recommendation permission-recommendation"><div className="recommendation-title"><ShieldCheck size={15} /> BEFORE YOU APPROVE</div><p>Ask whether each permission is essential to the app’s core feature. Deny unrelated access, verify the developer, and uninstall apps you do not trust.</p></div>
+      <LocalAiReviewAction review={aiReview} onAnalyze={() => setAiReview(analyzePermissionsWithAi(summary, appPermissions.filter((permission) => permissions.includes(permission.id))))} />
     </section></div>
     <div className="inspector-note"><TriangleAlert size={16} /><p><strong>Permissions are context-dependent.</strong> A high score is a prompt to review, not a malware verdict. This checker does not inspect installed apps or your device.</p></div>
   </></Localize>
@@ -635,7 +713,7 @@ function EmergencyMatrix({ language, dictionary }: { language: LanguageCode; dic
   </></Localize>
 }
 
-function ScenarioLab({ language, questionIndex, answer, score, complete, setAnswer, next, restart }: { language: LanguageCode; questionIndex: number; answer: number | null; score: number; complete: boolean; setAnswer: (index: number) => void; next: () => void; restart: () => void }) {
+function ScenarioLab({ language, randomizedQuestion, questionIndex, answer, score, complete, setAnswer, next, restart }: { language: LanguageCode; randomizedQuestion: { answers: string[]; correct: number }; questionIndex: number; answer: number | null; score: number; complete: boolean; setAnswer: (index: number) => void; next: () => void; restart: () => void }) {
   const question = quizQuestions[questionIndex]
   return <Localize language={language}><>
     <SectionHeading language={language} eyebrow="SCENARIO LAB / PRACTICE" title={getSiteText(language, 'scenariosTitle')} description={getSiteText(language, 'scenariosDescription')} />
@@ -656,8 +734,8 @@ function ScenarioLab({ language, questionIndex, answer, score, complete, setAnsw
             <div className="quiz-context"><div className="quiz-context-icon">{question.type.includes('EMAIL') ? <Mail size={18} /> : question.type.includes('PHONE') ? <Activity size={18} /> : <Smartphone size={18} />}</div><div><span className="eyebrow">INCOMING {question.type.split(' / ')[0]}</span><h2>{question.title}</h2></div></div>
             <div className="scenario-message"><span className="scenario-message-label"><span className="live-dot" /> PRACTICE MESSAGE</span><p>{question.message}</p><span className="scenario-sender">UNVERIFIED SENDER <span>·</span> EXAMPLE</span></div>
             <div className="answer-label">WHAT WOULD YOU DO?</div>
-            <div className="answer-options">{question.answers.map((choice, index) => <button key={choice} className={`answer-option ${answer !== null && index === question.correct ? 'answer-correct' : ''} ${answer === index && index !== question.correct ? 'answer-wrong' : ''}`} disabled={answer !== null} onClick={() => setAnswer(index)}><span className="answer-letter">{String.fromCharCode(65 + index)}</span><span>{choice}</span>{answer !== null && index === question.correct && <CheckCircle2 size={17} />}{answer === index && index !== question.correct && <X size={17} />}</button>)}</div>
-            {answer !== null && <div className={`quiz-feedback ${answer === question.correct ? 'feedback-correct' : 'feedback-wrong'}`}><span>{answer === question.correct ? <CheckCircle2 size={17} /> : <TriangleAlert size={17} />}</span><div><strong>{answer === question.correct ? 'That’s the safer move.' : 'Here’s the safer move.'}</strong><p>{question.explanation}</p></div></div>}
+            <div className="answer-options">{randomizedQuestion.answers.map((choice, index) => <button key={choice} className={`answer-option ${answer !== null && index === randomizedQuestion.correct ? 'answer-correct' : ''} ${answer === index && index !== randomizedQuestion.correct ? 'answer-wrong' : ''}`} disabled={answer !== null} onClick={() => setAnswer(index)}><span className="answer-letter">{String.fromCharCode(65 + index)}</span><span>{choice}</span>{answer !== null && index === randomizedQuestion.correct && <CheckCircle2 size={17} />}{answer === index && index !== randomizedQuestion.correct && <X size={17} />}</button>)}</div>
+            {answer !== null && <div className={`quiz-feedback ${answer === randomizedQuestion.correct ? 'feedback-correct' : 'feedback-wrong'}`}><span>{answer === randomizedQuestion.correct ? <CheckCircle2 size={17} /> : <TriangleAlert size={17} />}</span><div><strong>{answer === randomizedQuestion.correct ? 'That’s the safer move.' : 'Here’s the safer move.'}</strong><p>{question.explanation}</p></div></div>}
             <div className="quiz-bottom"><span><ShieldCheck size={14} /> PRACTICE CASES · EDUCATIONAL</span><button className="button button-primary" disabled={answer === null} onClick={next}>{questionIndex === quizQuestions.length - 1 ? 'See results' : 'Next scenario'} <ArrowRight size={14} /></button></div>
           </div>
         </div>

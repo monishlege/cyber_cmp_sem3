@@ -592,6 +592,25 @@ textarea::placeholder { color: var(--faint); }
 .url-input-row input:focus, .report-fields input:focus { border-color: var(--cyan); outline: none; }
 .privacy-hint { margin: 10px 0 0; color: var(--faint); font-size: 9px; line-height: 1.65; }
 .score-block .text-action { margin-left: auto; }
+.local-ai-review { margin-top: 12px; }
+.ai-analysis-section { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
+.ai-analysis-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ai-analysis-heading h3 { margin: 4px 0 0; font-size: 12px; }
+.ai-analyze-button { min-width: 112px; }
+.ai-loading { display: flex; align-items: center; gap: 8px; margin-top: 11px; color: var(--muted); font-size: 9px; }
+.ai-loading span { width: 8px; height: 8px; border: 1px solid var(--cyan); border-radius: 50%; box-shadow: 0 0 12px var(--cyan); animation: ai-pulse 1s ease-in-out infinite alternate; }
+@keyframes ai-pulse { from { opacity: .35; transform: scale(.8); } to { opacity: 1; transform: scale(1.15); } }
+.ai-result { margin-top: 11px; padding: 12px; border-left: 2px solid var(--cyan); background: var(--panel-alt); }
+.ai-verdict-danger { border-left-color: #a84c4c; }
+.ai-verdict-review { border-left-color: #c09a58; }
+.ai-result-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-result-top strong { font-size: 11px; }
+.ai-result-top span { color: var(--faint); font-family: var(--mono); font-size: 8px; }
+.ai-result > p { margin: 8px 0; color: var(--text); font-size: 10px; line-height: 1.65; }
+.ai-result ul { margin: 7px 0; padding-left: 16px; color: var(--muted); font-size: 9px; line-height: 1.55; }
+.ai-next-action { display: flex; align-items: flex-start; gap: 7px; padding-top: 8px; border-top: 1px solid var(--line-soft); color: var(--muted); }
+.ai-next-action svg { flex: 0 0 auto; margin-top: 2px; color: var(--green); }
+.ai-next-action p { margin: 0; font-size: 9px; line-height: 1.55; }
 .password-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 16px 0; border: 1px solid var(--line); }
 .password-stats > div { display: grid; gap: 7px; padding: 13px; border-right: 1px solid var(--line); }
 .password-stats > div:last-child { border-right: 0; }

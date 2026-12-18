@@ -37,7 +37,7 @@ The Vercel configuration serves `frontend/dist` and exposes `GET /api/health`. N
 
 ## Features and privacy
 
-- **URL scanner** (`/url-scanner`): local heuristics check URL structure, internationalized and mixed-script hostnames, possible brand look-alikes, risky suffixes, and suspicious paths. It does not open the URL, follow redirects, query DNS, or consult a reputation service.
+- **URL scanner** (`/url-scanner`): local heuristics check URL structure, internationalized and mixed-script hostnames, possible brand look-alikes, risky suffixes, and suspicious paths. The optional AI website review summarizes those findings and suggests a safer next action on this device. It does not open the URL, follow redirects, query DNS, call an AI API, or consult a reputation service.
 - **Password audit** (`/password-audit`): password strength and pattern estimates run locally. Passwords are not transmitted or saved. Estimates are educational and cannot guarantee resistance to attacks.
 - **Message inspector** (`/message-inspector`): local checks for pressure tactics, authority claims, credential requests, sender/display-name mismatches, and suspicious links. Pasted message text is not saved or sent.
 - **Call triage** (`/call-triage`): locally scores selected warning signs and optional transcript text; it does not record or analyze audio.
@@ -46,7 +46,7 @@ The Vercel configuration serves `frontend/dist` and exposes `GET /api/health`. N
 - **Scenario lab** (`/scenario-lab`): awareness exercises. Only anonymized completion summaries (timestamp, correct count, total count) may be stored locally and exported from the overview. No pasted message, password, URL, call transcript, or report content is persisted.
 - **Learn** (`/learn`): practical field notes and safer next steps.
 
-The language selector supports English and 22 scheduled Indian languages. Navigation, key headings, and selected privacy descriptions are translated; some detailed guidance and learning content remains in English. Speech readout uses voices installed by the user's device/OS and reports when the selected voice is unavailable. The interface follows the system light/dark appearance preference.
+The optional **AI Analyze** actions summarize each tool's existing local findings on-device; they do not call an AI service or transmit the inspected content. The language selector supports English and 22 scheduled Indian languages. Navigation, key headings, and selected privacy descriptions are translated; some detailed guidance and learning content remains in English. Speech readout uses voices installed by the user's device/OS and reports when the selected voice is unavailable. The interface follows the system light/dark appearance preference.
 
 Analysis results are deterministic heuristics, not security verdicts. A low score does not establish safety. Network access is not needed for analysis; the emergency portal link opens only when the user chooses it.
 
