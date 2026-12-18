@@ -335,7 +335,6 @@ function App() {
               if (selected) setLanguage(selected.code)
             }}>{languages.map((item) => <option key={item.code} value={item.code}>{item.nativeName}</option>)}</select></label>
             <button className="icon-button" onClick={() => setShowInfo(true)} aria-label="Project and team information" aria-haspopup="dialog" aria-expanded={showInfo} title="Project and team information"><Info size={16} /></button>
-            <span className="avatar" aria-hidden="true">CG</span>
           </div>
         </header>
 
